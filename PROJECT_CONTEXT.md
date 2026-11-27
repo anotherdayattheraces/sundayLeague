@@ -2,7 +2,22 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-11-23_
+_Last updated: 2026-11-27_
+
+---
+
+## 0. Team and workflow
+
+Two people build this together, each with their own Claude Code session, sharing one GitHub repo (`anotherdayattheraces/sundayLeague`, branch `main`). This file is how the two sessions stay in sync, so **update it at the end of every session** and push it.
+
+**Every session:**
+1. Close Unreal, then `git pull` to get the other person's work.
+2. Open Unreal; load `Content/FootballPitch/Maps/L_FootballPitch` (see §7 for why it doesn't open by itself).
+3. Work, File → Save All, then commit and push straight away.
+
+**Rule: never edit the same asset at the same time.** `.uasset`/`.umap` files are binary, so Git can't merge them: if both people change the same Blueprint or level, one person's work is lost. Agree up front who owns which assets for the session. Shared settings in `Config/` count too.
+
+**Graphify:** the project uses the graphify skill (`/graphify`) to build a knowledge graph in `graphify-out/` so sessions can query it instead of re-reading files, which saves tokens. `graphify-out/` is gitignored, so each person builds their own copy: run `/graphify` once after cloning, then `/graphify . --update` after pulling or after significant changes. Check `graphify-out/GRAPH_REPORT.md` before reading files. Limit: graphify reads text files (docs, `Config/*.ini`), not Blueprint `.uasset` files, so Blueprint logic still has to be inspected through unreal-mcp.
 
 ---
 
@@ -38,12 +53,10 @@ A standalone football game built in **Unreal Engine 5.8**. It aims to be a serio
 | Folder and naming structure | ❌ Proposed below, not yet applied |
 | Pitch, markings, goals, environment | ❌ |
 | Project documentation | ✅ This file and `CLAUDE.md` |
-| Version control | ⚠️ Git repo exists (`main`), but Git LFS for binary assets isn't set up |
+| Version control | ✅ GitHub repo with Git LFS for `.uasset`/`.umap`/models (see `.gitattributes`) |
 
-### Earlier prototype work (needs locating)
-Earlier sessions built prototype Blueprints for Phase 2/3: `BP_Football` (physics ball), `BP_FootballPlayer` (momentum movement), `BPC_BallControl` (dribbling and first touch), `BPC_Kicking` (pass, through ball, long ball, shot), Enhanced Input actions and several test rigs, all under `/Game/Football/`.
-
-**As of 2026-11-23 these assets weren't found on disk.** The sibling projects `../Sundayv01` (only pitch materials in `Content/Football/`) and `../MCP_Setup` don't contain them. Before rebuilding anything, find out where that project is (another drive, an unsynced OneDrive folder, or never saved). If it turns up, decide whether to migrate it into this repo.
+### Prototype work (now in the repo)
+Prototype Blueprints for Phase 2/3 are in the repo under `/Game/Football/`: `BP_Football` (physics ball), `BP_FootballPlayer` (momentum movement), `BP_FootballGameMode`, `BPC_BallControl` (dribbling and first touch), `BPC_Kicking` (pass, through ball, long ball, shot), Enhanced Input actions (`IA_*`, `IMC_Football`), and test drivers (`BP_*TestDriver`, `BP_BallTestRig`). The pitch is in `/Game/FootballPitch/` with levels `L_FootballPitch` and `L_FootballPitch_1`. (Confirmed on disk 2026-11-27; not yet re-tested in PIE.)
 
 ---
 
@@ -115,8 +128,7 @@ None in this repo yet. List each system here once it exists: what it does, where
 
 ## 7. Known bugs and limitations
 
-- The earlier prototype assets are missing (see §2).
-- Git LFS isn't configured, so committing `.uasset`/`.umap` files will bloat the repo.
+- The project's start-up map is still the empty Open World template (`GameDefaultMap=/Engine/Maps/Templates/OpenWorld` in `Config/DefaultEngine.ini`, no `EditorStartupMap`), so pressing Play after opening the project shows none of the football work. **Fix (to do, one person only, then push):** Edit → Project Settings → Maps & Modes → set Editor Startup Map and Game Default Map to the pitch level. Also decide which of `L_FootballPitch` / `L_FootballPitch_1` is the real one and delete or rename the other.
 
 ---
 
@@ -128,8 +140,6 @@ None in this repo yet. List each system here once it exists: what it does, where
 
 ## 9. Next tasks
 
-1. Find the earlier prototype project and decide: migrate it or start fresh.
-2. Create the UE 5.8 project in `A_1st_Punt` (`.uproject`, `Config/`).
-3. Set up Git LFS for `*.uasset` / `*.umap` in `.gitattributes`.
-4. Create the `Content/Football/` folder structure.
-5. Build a properly scaled pitch (about 105 × 68 m) with markings and goals.
+1. Set the start-up / default map to the pitch level (§7).
+2. Re-test the prototype Blueprints in PIE and update §2 and §5 with what actually works.
+3. Bring §4 (folder structure) up to date with the real `Content/` layout.

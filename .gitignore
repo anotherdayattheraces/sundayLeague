@@ -34,3 +34,6 @@ CMakeLists.txt
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# graphify knowledge graph (each dev builds locally with /graphify)
+graphify-out/
