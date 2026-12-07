@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-04 (project assessment)_
+_Last updated: 2026-12-05 (opposition team)_
 
 ---
 
@@ -39,7 +39,7 @@ A standalone football game built in **Unreal Engine 5.8**. It aims to be a serio
 | Pitch | ✅ `BP_FootballPitch` (105×68 m surface with markings) plus two `BP_Goal`s, with goal and out-of-play rules in the GameMode (see §5) |
 | Player movement, dribbling, kicking, ball physics, broadcast camera | ✅ Built and checked with scripted test drivers (see §5). **Not playtested with a real controller** |
 | Goal detection, score, restarts | ✅ Simple version (2026-12-04) |
-| Teammates, opponents, goalkeeper, real match loop | ❌ |
+| Teammates, opponents, goalkeeper, real match loop | ⚠️ 2v2 plus keepers: you + 1 AI teammate vs 2 AI opponents (red) who press, tackle, pass and shoot; a keeper in each goal (§5 Opposition, §5 Goalkeeper). No formations, fouls, halves or full match loop yet |
 
 ### First-milestone checklist
 - [x] Properly scaled pitch with goals
@@ -440,6 +440,15 @@ List each system here: what it does, where it lives, what it talks to.
   - **Test rig: `/Game/Football/Dev/BP_ReceiveTestDriver`** (`shortcut:` dev only). It puts you at (0,0) with no stick input and rolls a 10 m/s ball from 12 m away, offset sideways by 0 / 150 / 250 / 400 cm. It logs `RECV <phase> p= b= has= auto= mi=` every 0.1 s.
   - **Verified in PIE 2026-12-05 (scripted, no pad):** direct: ran 2.9 m forward and took it in stride. 150 cm: angled across, took it at (270,138). 250 cm: took it at (257,231). 400 cm: no assist, the ball rolled past (as designed). The stick was restored to neutral after each one (`mi=0`). No "Accessed None" errors.
   - **Not verified:** feel on a pad, lofted passes (it uses the ball's ground position, so the player runs under a high ball), and holding the stick in a different direction during the assist.
+- **A-button passes always go to a teammate (2026-12-05, `BPC_Kicking.AssistPass`):**
+  - **Rule:** for `ShortPass` and `LongPass` (A, and L1 + A), the teammate closest to the stick direction is always the target, at **any angle and any distance** (`PassLockAngle` and the max-distance check no longer apply to them). The pass aims fully at him (assist weight 1), at his **current position, with no lead**, and the random direction error (`RandA`) is zeroed, so it can't drift off him.
+  - **Hold = faster ground pass (2026-12-05, v2):** for `ShortPass` (A), the hold now adds arrival speed instead of distance: `PassArriveBoost = PassHoldArriveBoost (Kicking|Tuning, 1200 cm/s) × holdFrac`, where holdFrac = 0 on a tap and 1 at full charge. `GroundPassSpeed` adds it to the arrival speed, so a tap still arrives at about 9 m/s and a full hold at about 21 m/s. Distance is the teammate's distance (no extra). `AssistPass` resets the boost to 0 on every call. 1200 was set on the CDO, on `Kicking_GEN_VARIABLE` and on the placed `BP_FootballPlayer_C_0.Kicking`. Not PIE-tested yet. The lofted rule below still applies to `LongPass` / `LoftedPass`.
+  - **Hold = harder (v1, now lofted only):** for lofted A/X passes that lock onto a teammate, the pace is set for `distance to teammate + hold extra`, where hold extra = (power distance − the distance a minimum tap gives) = `(K_MaxDist − K_MinDist) × (power − MinChargePower)` m. A tap is weighted to his feet; a full hold adds about 12 m of pace (A) or 34 m (X). Y passes still use `max(target, power distance)`. Not tested in PIE yet (Play mode was running in the editor when the test was ready); the rig is set up as `tapA/fullA/tapX/fullX` in `Dev/BP_ReceiveTestDriver` (needs placing in the level).
+  - **Why no lead:** leading used the AI teammate's support-run velocity. Auto-switch then handed him to the human, the receive assist changed his run, and the ball went past the predicted spot (1.6–1.8 m misses in testing). Aiming at his feet and letting the receive assist bring him to the ball was reliable.
+  - **Unchanged:** X (lofted pass) and Y (through ball) still use the 90° cone, the partial assist, lead and the normal error. When there's no other player, A passes go in the stick direction.
+  - **Test rig:** `Dev/BP_ReceiveTestDriver` now runs pass tests (`PassCase`): you at (0,0) with the ball, a teammate 12 m away at +X, the facing/stick at 0 / 60 / 120 / 170° off, and a `ShortPass` at 0.4 power with auto-switch on. (The receive-only `Launch` cases are still in the Blueprint but no longer called.)
+  - **Verified in PIE 2026-12-05 (scripted):** all four went to the teammate and were received (`mh=true`), even at 170° off. 0 errors. Before the no-lead fix, 0° and 170° bounced off a moving receiver and 120° missed by 1.6 m.
+  - **Not verified:** pad feel, several teammates (the choice between them uses angle + `PassDistWeight` × metres), and long A passes (L1 + A).
 - **Control indicator (2026-12-05):** `BP_FootballPlayer.ControlRing` is a flat blue disc (`/Engine/BasicShapes/Cylinder`, `MI_ControlRing` from `M_PowerBar`, 150 cm up, scale 0.45/0.45/0.02, no collision or shadow). `UpdateControlRing` runs on `EventPossessed` / `EventUnpossessed` and shows the disc only on the human-controlled player.
   - `UpdateControlRing` also sets the disc's height and scale itself, because the player placed in the level kept stale component values that the editor tool couldn't overwrite. Change both places if you resize it.
   - **Verified in PIE (scripted, `Dev/BP_SwitchTestDriver`):** over 3 switches, the disc showed on the controlled player only; the new player moved under injected stick input; 0 errors. **Not verified:** the actual LB press, and how the disc looks from the broadcast camera.
@@ -510,6 +519,94 @@ List each system here: what it does, where it lives, what it talks to.
   - 0 errors.
 - **The placed teammate (`BP_FootballPlayer_C_0` in `L_FootballPitch_1`) had kept old values** for Kicking and BallControl. Changes to the Blueprint's component settings don't reach him; only the player spawned at game start gets them. The values were copied onto him, and the `Attract*` and `ShotAimRange` settings were made instance-editable so they could be set. **After any tuning change, check him too.**
 
+### Goalkeeper (`BP_Goalkeeper` + `BPC_Goalkeeper`, reworked 2026-12-05)
+- **Origin:** your friend's version (pull `1ebe50c`). It positioned itself, slid sideways with a death animation, and caught or parried using a sphere. It's one AI keeper, `BP_Goalkeeper_C_0`, guarding the +X goal (x 5150, `OutSign` −1). Its settings live on its `Goalkeeper` component. **The placed keeper does not pick up new Blueprint defaults: set values on it too, one property per `set_properties` call** (a multi-key call silently set only the first).
+- **States (`State`):** 0 set/positioning, 1 dive, 2 down/getting up, 3 holding, 4 goal kick. `UpdateKeeper` runs every tick. `WatchRestarts` runs first, then `HoldBallInHands` if `bInHands`, then the state.
+- **Reading the shot (`CheckShot`):** predicts where the ball crosses the keeper's line, with gravity (`zT`), and whether it's on target at the goal line.
+  - Ignores shots going wide or over.
+  - After `ReactionTime` (0.2 s):
+    - Ball within reach: no dive.
+    - Slow enough to walk to (< 3 m/s sideways, low): shuffles across.
+    - Otherwise: `StartDive`.
+- **Dive (`StartDive` / `UpdateDive` / `UpdateRecover`):**
+  - The body is a line from 80 cm below the centre (feet) to 130 cm above it (fingertips), aimed at where the ball will be.
+  - **Lean:** 87° (flat) for low balls, down to 25° for high ones, or less if the ball is close.
+  - **Push-off:** sideways up to `MaxDiveLat` 260 cm at `DiveLatSpeed` 650 cm/s, upwards up to `MaxJumpZ` 60 cm, and forward `DiveAttack` 40 cm.
+  - **Timing:** the dive takes `DiveMoveTime` = max(needed, time until the ball arrives − 0.05, clamped 0.25–0.6 s). It holds at full stretch for 0.12 s, falls over `FallTime`, lies for `DiveTime`, then gets up over `RecoverTime`.
+  - **Mechanics:** the whole actor is moved and rolled, with Flying movement mode during the dive. `RollSign` = 1 is verified: the head goes towards the ball.
+- **Save outcome (`TrySave`):**
+  - **Contact:** ball within `BodyRadius` (35) + 11 of the body line, or `StandReach` × 0.7 when standing. The check samples the ball's path since the last frame, so fast shots can't skip through.
+  - `u` = how far along the body the contact is; above 0.75 is fingertips.
+  - **Beaten:** chance `(speed − FumbleSpeed 1200) / 1500`, × 0.8 at the fingertips or × 0.15 elsewhere.
+  - **Catch:** chance `(CatchMaxSpeed 2800 − speed) / 1900`, × 1 standing, × 0.75 diving, × 0.3 at the fingertips.
+  - **Otherwise:** tip over the bar (high, fingertips), push round the post (fingertips), or parry/spill back out (body).
+- **Distribution (`Distribute` after `HoldTime` 1.6 s, using `PickTarget`):**
+  - `PickTarget` chooses the nearest player more than 3 m upfield and more than 8 m away.
+  - Under 20 m (`RollMaxDist`): roll out. Under 38 m (`ThrowMaxDist`): overarm throw at 20°. Otherwise: punt (`PuntSpeed` 27 m/s, 40°).
+  - `shortcut:` there are no teams, so the target may be *your* player. Once teams exist (Phase 4), pick own-team players only, and check they're open.
+- **Goal kicks (`WatchRestarts` → state 4 → `UpdateGoalKick`):**
+  - When the GameMode has a restart pending and the ball went out over this keeper's line (not a goal), the keeper waits until it's in state 0, then walks to 2.2 m behind the ball.
+  - After `GoalKickWait` + 1 s it plays a ground pass to a player within 25 m, or a long ball (28 m/s, 32°).
+  - `shortcut:` it can't tell corners from goal kicks (the GameMode gives a goal kick for everything).
+- **Animations:** placeholder mannequin animations only: `MM_Fall_Loop` during the dive, `MM_Land` getting up, `MM_Idle` otherwise. There are no dive, catch, throw or kick animations. The pose is wrong, but the body tilt and position are correct. **Needed:** real keeper animations (e.g. from Mixamo, retargeted), switched in `EnterState`.
+- **Test rig: `/Game/Football/Dev/BP_KeeperTestDriver`** (`shortcut:` dev only). It fires scripted shots from 16 m (`Shot(PhaseName, TY, Speed, Loft)`) and logs `GK <phase> st= last= sv= hands= k= roll= upy= b= spd=` every 0.05 s. It moves your player to test the roll-out and throw.
+- **Verified in PIE 2026-12-05 (scripted, two runs):**
+  - **Centre shots:** caught, then rolled out to the player 14 m away. In an earlier run, parried and the rebound claimed.
+  - **Low corner at 18 m/s:** pushed round the post once, beaten at the fingertips once.
+  - **Top corners at 22 m/s:** tipped over the bar three times, beaten once.
+  - **High shot at 19 m/s:** tipped over.
+  - **Wide shot:** no dive; goal kick taken (long).
+  - **Slow 9 m/s roller:** no dive; walked out and caught it, then threw to a player 24 m away. It landed within 0.3 m of him.
+  - 0 errors.
+- **Not verified:** how it looks (no human has watched it), shots from outside the box or at an angle, crosses, and 1v1s. The keeper never rushes out at a dribbler.
+- **Blueprint DSL note:** calls to a Blueprint's *own* functions need `self` as the first argument (`(CallFunction|EnterState self 3)`). Otherwise every argument shifts one pin and literal values silently become defaults. A rewrite also left the old nodes behind unconnected; they were deleted.
+
+### Opposition team and tackling (2026-12-05)
+- **Teams:** `BP_FootballPlayer.TeamId` (int, instance-editable, category Team). 0 = home (you, attacking +X), 1 = away (attacking −X). Helpers on the player:
+  - `GetTeam` returns the team.
+  - `IsTeammate(Other)` is true for the same team and not yourself.
+  - `GetBallHolder` returns the player with `bHasBall`, or none.
+  - `ApplyTeamLook` tints team 1 red by setting the mannequin's `Paint Tint` material parameter. It's called once from `BPC_PlayerAI.Think`.
+- **Team-aware targeting:**
+  - Passes (`BPC_Kicking.AssistPass`) and manual switching (`BP_FootballPlayerController.SwitchToNearestToBall`) now only consider teammates: an `IsTeammate` call replaced the old "not me" check.
+  - Keepers have `BPC_Goalkeeper.Team`, and `PickTarget` only throws or kicks to that team: away keeper `BP_Goalkeeper_C_0` Team 1, home keeper `BP_Goalkeeper_C_1` Team 0.
+  - Auto-switch follows the pass target, so it's team-aware too.
+- **Tackling (`BP_FootballPlayer.RequestTackle`, used by you and the AI):**
+  - **When:** only without the ball, and at most once every `TackleCooldown` (1 s). It plays the tackle animation every time.
+  - **Success:** if an *opponent* has the ball within `TackleRange` (170 cm of the ball), it wins with chance `TackleChance`: 0.6 by default (you), 0.45 on the two opponents.
+  - **On a win:** the holder's possession is cleared with `SetPossession(false, true)`, and the ball is placed 55 cm *behind the tackler* (on the side away from the holder), so he collects it with his next touch.
+  - **Why it looks like the ball flies off:** the AI tackler usually passes first time to his teammate (about 20 m), because you're still within `PassPressureDist`. In testing this looked like a physics launch, but it's the pass, and the teammate collected it every time.
+  - **Your controls:** any kick button (A/B/X/Y, keyboard J/K/I/L) tackles when an opponent has the ball (`KickButtonPressed`). T and R3 also still tackle.
+  - `shortcut:` a tackle is a dice roll in range. There's no slide tackle, no fouls, no direction or timing skill, and no tackle animation beyond the existing one.
+- **Opposition AI (`BPC_PlayerAI.ThinkOpp`, via `Think`, which picks it for team 1 and the old `ThinkAI` for team 0):**
+  - **Has the ball:**
+    - Within `ShootDist` (22 m) of the far side of goal (±2 m from centre): runs at it and queues a `Shot` at `ShootPower` 0.75.
+    - Otherwise, if someone is within `PassPressureDist` (2.2 m): plays a `ShortPass` (AssistPass picks the teammate).
+    - Otherwise: dribbles towards a point 12 m out.
+  - **A keeper has the ball:** goes back to its start spot.
+  - **A teammate has it:** support run 9 m ahead and 12 m to the side.
+  - **An opponent has it, or it's loose:**
+    - The team-1 player nearest the ball (`AmChaser`) presses. He sprints when more than `ChaseSprintDist` 4 m away, runs at the ball and tackles inside 1.5 m.
+    - On a loose ball he runs to where it will be in 0.6 s, plus 1.5 m beyond, so he runs through it.
+    - The other player covers 40% of the way from the ball back to his own goal.
+  - `shortcut:` there's no formation, marking, offside, or passing into space. "Pressure" counts any pawn, including team-mates.
+- **Kick-off reset:** `BP_FootballGameMode.ResetAIPlayers` runs first in `Kickoff` and puts every AI player back on the spot it started the match on (`HomeSpot`, stored the first time `Think` runs). You always kick off. `shortcut:` there's no proper kick-off for the side that conceded.
+- **Level:**
+  - Opponents `BP_FootballPlayer_C_1` (1800, −900) and `_C_2` (2800, 800), TeamId 1, TackleChance 0.45.
+  - Home keeper `BP_Goalkeeper_C_1` (−5150, 0) facing +X.
+  - The placed teammate `_C_0` needed the tackle values set by hand (the stale-instance issue again).
+- **Test rig: `/Game/Football/Dev/BP_OppTestDriver`** (`shortcut:` dev only; it's not in the level, so drag it in to use it). It logs `OPP <phase> t= score= tries= b= | T<team>[*=has ball] x,y ...` every 0.25 s.
+  - **match** (30 s): you stand still with the ball from kick-off.
+  - **press** (15 s): every 1.1 s, if an opponent has the ball, you're teleported 1 m in front of the ball and tackle.
+- **Verified in PIE 2026-12-05 (scripted, 3 runs):**
+  - **Opponents vs you standing still:** the presser reached you in about 3 s and won the ball by tackle 1.5 s later.
+  - **Their attack:** they passed when you were close, recovered a ball that went out for a throw-in, dribbled down the left and shot from about 17 m.
+  - **Your keeper:** in runs 1 and 2 he saved or parried the first shot, and the rebound was scored (0–1), then kick-off reset everyone. In run 3 he kept it at 0–0.
+  - **Your tackles:** won the ball back 3 times out of 6 tries in run 1, and repeatedly over 10 tries in run 3. The opponents then pressed and won it back, so possession went back and forth.
+  - 0 runtime errors.
+- **Not verified:** playing it on a pad (the most important test), more than 2v2, and whether the AI is too hard or too easy. Tune `TackleChance` on the opponents, plus `ShootDist`, `PassPressureDist` and `ChaseSprintDist` on their PlayerAI.
+- **Editor quirk:** compiling `BP_FootballPlayer` now reports "Attempted to access REINST_BP_FootballPlayer_C_0 via property K2Node_DynamicCast_AsCharacter". It's a stale preview copy of the player's animation Blueprint in an editor-only world, not a gameplay error. Compiles and PIE still work, and restarting the editor clears it.
+
 ## 6. Technical decisions
 
 | Date | Decision | Why |
@@ -526,8 +623,8 @@ List each system here: what it does, where it lives, what it talks to.
 ## 7. Known bugs and limitations
 
 - **Nothing has been playtested with a gamepad.** Every "verified" item was checked with scripted test drivers and numbers. Real-controller feel is the biggest unknown.
-- **AI teammates are basic.** They don't make runs or react to opponents (there are none yet), and with auto-switch off they always return the ball first time.
-- `RequestTackle` only plays an animation; it never wins the ball.
+- **AI teammates are basic.** Your teammate still only supports you and returns passes; he doesn't defend or press the opponents. With auto-switch off he always returns the ball first time.
+- **Tackles are a dice roll** within 1.7 m (no slide tackle, fouls or timing skill). The AI opponents have no formation or marking (§5 Opposition).
 - **Clutter:** two orphaned duplicate Tick chains in `BPC_BallControl`, one empty `Gamepad_FaceButton_Bottom` mapping in `IMC_Football`, an unused spring-arm camera with `IA_Look`/`IA_CameraZoom`, and an unused `L_FootballPitch` level (only `_1` is used).
 - `ExecuteKick` is one very large function (about 100 nodes). It's hard for a non-programmer to read; split it if it needs changing.
 
@@ -547,4 +644,4 @@ List each system here: what it does, where it lives, what it talks to.
 Recommended order (assessment 2026-12-04):
 1. **First gamepad playtest (you):** the kick-about loop is built. Play it and write down what feels wrong; that becomes the tuning list.
 2. **Playtest milestone 2 (you):** pass to the teammate, press LB / Tab to switch (check the blue circle follows you), and turn `bAutoSwitchOnPass` off to try wall passes.
-3. **One opponent + challenges:** a chase/jockey AI, tackles that actually win the ball through `SetPossession(false, true)`, and shoulder contests. That gives a 1v1 or 2v1 with a score.
+3. ~~One opponent + challenges~~ Done 2026-12-05 as a 2v2 (§5 Opposition). Next: **playtest it on a pad**, tune the opponents' difficulty, make your teammate defend, then add formations.
