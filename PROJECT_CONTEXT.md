@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-04 (project assessment)_
+_Last updated: 2026-12-13 (passes reach the player + receiver auto-run)_
 
 ---
 
@@ -371,6 +371,36 @@ List each system here: what it does, where it lives, what it talks to.
     - `K_ArriveSpeed`: ShortPass 6 → 9 m/s, ThroughBall 1.5 → 3 m/s, so the ball leaves the foot faster. `K_MinDist`: ShortPass and ThroughBall 10 → 14 m, for passes with no target.
     - These values are set on both the `BPC_Kicking` defaults and the `Kicking` component in `BP_FootballPlayer`.
     - **Verified in PIE (scripted, minimum power 0.15, static receivers):** 12, 19, 25 and 35 m passes all reached the receiver. Launch speeds were 12, 15 and 18 m/s, arriving at about 10 m/s. 0° passes and the through ball were collected. 20°-off and 25/35 m passes went about 1 m wide (assist and accuracy, unchanged) and were not collected by the static receiver. 0 errors.
+- **Smart receiver choice: passing lanes, marking, stick strength, better lead (2026-12-13, `BPC_Kicking.AssistPass` + new `PassLaneRisk`):**
+  - **Why:** the full lock-on picked the receiver by angle and distance only. It ignored defenders, treated a neutral stick like a full one, and under-led runners: the lead used a fixed 8 m/s ball speed and the runner's *current* distance, capped at 1.5 s.
+  - **Score per candidate (lowest wins):** `angle × Lerp(PassNeutralAngleWeight 0.35, 1, stick strength) + distance m × PassDistWeight + PassLaneRisk`.
+    - Stick strength is the length of `MoveInput`. With a neutral stick, the aim falls back to running direction or facing as before, but angle matters only 35% as much, so distance and safety count more.
+  - **`PassLaneRisk(From, To)`** loops over every Pawn that isn't a `BP_FootballPlayer` and adds:
+    - **lane:** an opponent between passer and receiver (more than 1 m along the line) within `PassLaneRadius` (150 cm) of it adds up to `PassLanePenalty` (60), fading to 0 at the radius
+    - **marking:** an opponent within `PassMarkRadius` (250 cm) of the receiver's predicted spot adds up to `PassMarkPenalty` (25)
+    - These are penalties, not exclusions. With no better option the pass still goes and can be intercepted; the ball never bends around anyone.
+  - **Lead:** two steps. Predict the receiver at `dist / PassBallSpeed` (1200 cm/s), then re-time the trip to *that* point and predict again. The cap `PassLeadTime` is 1.5 → 2.5 s.
+  - It runs only when a pass fires, never per frame. It costs one pawn loop per candidate.
+  - Debug: `PassChosenRisk` (the risk of the chosen target) and `LaneRiskAcc` (scratch), in `Kicking|State`.
+  - The new tuning values are instance-editable and set on the `BPC_Kicking` defaults, the `Kicking` component in `BP_FootballPlayer` and the placed `BP_FootballPlayer_C_0`.
+  - `shortcut:` "opponent" = any Pawn that isn't a `BP_FootballPlayer` (goalkeepers, test dummies). Once teams exist, add a TeamId and use "other team".
+  - `shortcut:` the 1200 cm/s nominal ball speed is the same for every pass type; lofted and long passes really travel at different speeds. Feed the real `ComputeLaunchSpeed` result back in if long-pass leads look off.
+  - **Not changed:** responsiveness. Wind-up is already 0 for every kick (`K_WindupTime` empty, `KickWindupTime` 0); a pass fires on button release, as soon as the ball is within `KickReach` (50 cm). Kick errors (body angle, power, attributes) still apply on top.
+  - **Test rig: `/Game/Football/Dev/BP_PassTargetTestDriver`** (`shortcut:` dev only, a copy of `BP_PassTestDriver` with a new suite). It spawns R1, R2 and a `DefaultPawn` defender, and logs `PASSTEST` lines; grep `PASSTEST DONE`. The test runner's `MoveInput (0,1)` makes him run +X (away from the passer).
+  - **Verified in PIE (scripted, minimum power, 0 runtime errors):**
+
+    | Scenario | Result |
+    |---|---|
+    | a0 / a60 (stick 0° / 60° off a lone receiver) | ✅ locked and received |
+    | choose2 (R1 straight, R2 at 45°, stick at R2) | ✅ R2 |
+    | neutral (no stick, lone receiver at 45°) | ✅ received |
+    | lane (defender in R1's lane, R2 open at 45°, stick at R1) | ✅ switched to R2, received |
+    | laneonly (defender in R1's lane, no alternative) | ✅ still passed to R1; the defender blocked it (interception) |
+    | marked (defender 1 m from R1, R2 open 10° away, stick at R1) | ✅ R2 |
+    | sprint (pass at 37° after a 1.5 s sprint dribble) | ✅ received |
+    | runner (R1 running away at about 3.3 m/s, 24 m pass) | ❌ passed 1.08 m from him (was 2.29 m before the lead fix); not collected, because test receivers have AI and attraction off |
+
+  - **Not verified:** gamepad feel, lofted and long passes with the new lead, real opponents (none exist), and the dribble regression (`AssistPass` is only used by the pass branch, so it wasn't re-run).
 - **Fix (2026-12-05): input froze after an auto-switch.**
   - **Symptom:** after a through ball, the user was holding the left stick when control switched to the teammate, and the player wouldn't move.
   - **Cause:** `BP_FootballPlayer.SetupInputAndCamera` re-adds the mapping context on every possess with `bIgnoreAllPressedKeysUntilRelease=True`, so the held stick was ignored until fully released.
@@ -445,6 +475,54 @@ List each system here: what it does, where it lives, what it talks to.
   - With auto-switch off, the receiver stepped 3 m towards the ball, one-touched it back at −125° (straight at you), and you received it.
   - There were no Blueprint runtime errors.
   - **Not verified:** Tab/D-pad switching (it needs a real key press), the dribble regression with the teammate present, and how it feels on a gamepad.
+
+### Passes always reach the player, and the receiver runs to the ball (2026-12-13)
+Applies to short passes (A), long passes (A + lift) and lofted passes (X) that have a target teammate picked by `AssistPass`. Through balls are deliberately left as they are, because they are played into space.
+- **Aim:** `BPC_Kicking.PrepPassAccuracy` scales the random kick error by `LockedPassErrorScale`. The default is 0, so a targeted pass is not sprayed. It runs in `ExecuteKick` straight after `ResolvePassAim`. Raise the value, for example to 0.3, to bring some miss-hits back later.
+- **Distance:** lofted passes (`K_MinLoft` > 3) now always use the receiver's distance, not the power bar, so they can't sail over the receiver's head. Ground passes still use whichever is larger, the receiver's distance or the power. A short pass still arrives at about 9 m/s (`K_ArriveSpeed`), so a full-power pass is firm rather than overhit.
+- **Receiver run:**
+  - `BPC_Kicking.HandOffPass`, called right after `SetPossession` in `ExecuteKick`, calls `BPC_BallControl.StartAutoReceive` on the target.
+  - Each tick, `BPC_BallControl.UpdateAutoReceive` predicts where to meet the ball. For a ground ball that's where it is still rolling, a meet-step (`AutoReceiveMeetStep`, 100 cm) in front of the receiver. For a lofted ball it's the landing spot. It then sets `AutoReceiveYaw` and `AutoReceiveSpeed`.
+  - `BP_FootballPlayer.UpdateTargetSpeed` uses those values instead of stick input while `bAutoReceive` is set. This works for AI and for human players after auto-switch.
+  - The run ends when the receiver has the ball, someone else holds it, the ball has gone past, or after `AutoReceiveTimeout` (4 s).
+- **Verified** with `BP_PassTargetTestDriver` and the receivers' AI turned off. These were 9 scripted cases:
+  - a0, a60, short at full power, a runner, a receiver holding the stick away from the ball, a lofted pass at 25%, a lofted pass at full power, a lofted pass to a runner, and a through ball.
+  - All 9 were received, with 0 errors. In the A/B run with the auto-run off, the runner pass was missed by about 1 m.
+- The dribbling regression is unchanged: lost=2, the regain works, and there were 0 errors.
+- **Fix (2026-12-13):** the auto-run never ended once the receiver had the ball, so the player kept running and ignored the stick. `UpdateAutoReceive` used to run only in the "no ball" branch of the tick. It now runs every tick, before that branch. Verified: after receiving, auto=false, the stick turns the player (sideways at 442) and releasing it stops him, for both a standing and a running receiver.
+- **Limitations:**
+  - The human receiver's stick is ignored during the run, until they get the ball or the run times out.
+  - It isn't verified with a real gamepad or with real defenders, because there are no opponents yet.
+  - An interception still stops the run, because the "held by another player" check ends it.
+
+### PES-feel pass, Stage 1: analogue speed, with-ball speed, AI teammate fix (2026-12-13)
+- **Analogue speed** (`BP_FootballPlayer.UpdateTargetSpeed`, new, called at the end of `UpdateDesiredMovement`; the old inline `SetTargetSpeed` and its 14 nodes were deleted):
+  - **Problem:** stick tilt was a step. Below `AnalogWalkThreshold` (0.5) you walked at 180 cm/s; above it you jogged at 480. Nothing in between.
+  - **Now:** tilt maps smoothly from `AnalogWalkThreshold` (now 0.3) up to the new `AnalogJogMag` (0.9), giving `WalkSpeed` to `JogSpeed`. Sprint and Walk buttons still force their speed. Keyboard (tilt 1) is a full jog, as before.
+- **Slower with the ball:** target speed × `Lerp(WithBallSpeedMin 0.85, WithBallSpeedMax 0.95, AttrDribbling / 100)` while `bHasBall`. At the default dribbling of 70 that's 0.92: jog 442, sprint 754 cm/s. Off the ball: 480 / 820.
+  - New values (`Movement|Tuning`, instance-editable) are set on the CDO and on the placed `BP_FootballPlayer_C_0`.
+- **AI teammate ran into your dribble** (`BPC_PlayerAI.ThinkAI`):
+  - **Cause:** the "ball coming at me → go and meet it" branch didn't check whether someone held the ball, so a dribble rolling towards the teammate made him run into the dribbler. In 2 of 3 regression runs this stopped a full sprint dead and once lost the ball.
+  - **Fix:** a new `IsBallHeldByOther(Me)` → Branch before that check; if the ball is held, the AI goes to its normal support spot.
+- **Rig fix:** `BP_DribbleTestDriver` now calls `DisableAutoSwitch` at BeginPlay. Since full pass lock-on, the rig's pass auto-switched control to the teammate, and the rig kept steering the old player, now AI-controlled. That broke `regain` and `tackle`.
+- **Verified in PIE:**
+  - Dribble regression, two runs: every dribbling phase kept the ball (max distance 88 cm, sprint 74 cm), lost=2 (pass + tackle), 0 errors.
+  - A stick at 60% with the ball settles at 303.6 cm/s (expected 330 × 0.92).
+- **Not verified:** gamepad feel.
+
+### Critical assessment against the PES 2021 goal (2026-12-13)
+1. **No opponents** (the biggest gap): the level holds you, one teammate and one keeper. Tackles, shielding, interceptions, pressing and marking can't exist yet, and `RequestTackle` only plays an animation. Passing-lane checks and pressure scaling count "any pawn".
+2. **Animation:** the only clips are the stock UE Mannequin walk/jog/idle (plus pistol/rifle). There are no sprint, kick, pass, trap, turn, shield or tackle clips, so kicks and touches have no body motion. This can't be fixed in code: it needs football animation assets (Fab/Mixamo packs or mocap). Choose them before building any animation logic.
+3. **Ball control is partly a magnet:** `ApplyLeash` (up to 35 m/s² pull) holds the ball from the first touch onwards, and heavy first touches can no longer run away. Good for not losing the ball, but PES has bad first touches based on attributes and ball speed. Bring them back as an attribute and pressure effect once opponents exist to punish them.
+4. **No weak foot, no foot choice:** every kick uses one virtual foot. PES's weak-foot accuracy and the "body shape" penalty need a left/right foot decision per kick.
+5. **One AI "brain" for everything:** `BPC_PlayerAI` is a support / return-pass bot for a single teammate. Formations, runs and defending are Phase 4 work and need teams first.
+6. **Never played on a gamepad.** Every number above comes from scripted tests.
+
+**Staged plan (highest impact first):**
+- **Stage 2:** `TeamId` on `BP_FootballPlayer`; one opponent with chase/jockey AI; a standing tackle that wins the ball through `SetPossession(false, true)`; shoulder challenge and shielding scored on `AttrStrength`/`AttrBalance` and momentum. Then switch every "any pawn" shortcut to "other team".
+- **Stage 3:** attribute- and pressure-driven first touch (soften `ApplyLeash` on reception); weak foot + foot choice for passes and shots; a driven pass type.
+- **Stage 4 (Phase 4):** 5v5 with formation slots, support runs, defensive shape and pressing.
+- **Stage 5:** animation, once a football animation set has been chosen.
 
 ### Stronger shot that lifts on a long hold (2026-12-05, B button / L key, `Shot`)
 - **`Shot` values:** `K_MinSpeed` 18 → 22 m/s, `K_MaxSpeed` 29 → 33 m/s, `K_MaxLoft` 9 → 14°. `K_MinLoft` stays at 2°. These are set on the `BPC_Kicking` defaults, the `Kicking` component in `BP_FootballPlayer`, and the placed `BP_FootballPlayer_C_0`.
