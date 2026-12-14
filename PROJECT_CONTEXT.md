@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-14 (red rival 4-4-2 + TeamId; finesse shot curl; directional first touch; pass pacing; stick-first pass target selection; turn-touch animation)_
+_Last updated: 2026-12-14 (two-tier stands; corner floodlights; moist grass pitch material; AI attacking: carry, pass into space, shoot; pass power picks receiver; tackling; team tactics; red rival 4-4-2)_
 
 ---
 
@@ -432,7 +432,7 @@ List each system here: what it does, where it lives, what it talks to.
   - **Speed:** in `ComputeLaunchSpeed`, the ground branch now passes `GroundPassSpeed` an arrival speed of `Lerp(PassArriveNear 12, PassArriveFar 4) m/s` over `PassPaceNearDist 5` → `PassPaceFarDist 45` m, when `bDistPacedPass` is set. Otherwise it uses `K_ArriveSpeed` as before.
     - Close passes are crisp. Far passes arrive softly; their launch is close to the minimum that still reaches, because air drag means a 46 m ground pass needs about 20 m/s.
     - All four values are in `Kicking|Tuning` (instance-editable) and are set on the defaults, the BP component and placed players `C_0`–`C_8`.
-  - The power bar no longer changes targeted ground passes; a tap and a full press behave the same.
+  - The power bar no longer changes the pace of targeted ground passes. Since 2026-12-14 it chooses *which* teammate (see the pass-power section).
   - **Verified in PIE** (power 0.15, the human passing to moving 4-4-2 teammates):
 
     | Distance | Launch | Received |
@@ -470,7 +470,7 @@ List each system here: what it does, where it lives, what it talks to.
     - new code: control stayed for 50 samples and the player moved with injected stick input, with 0 errors
 - **`BPC_BallControl` EventGraph clutter:** there are two disconnected duplicate copies of the Tick chain (`SetTouchCooldown`, `SetReclaimLockout`, `IsValid`, `SenseBall`, `DrawDebugState`, `Branch`…) stacked on top of the live one at the same position. Only the chain wired to Event Tick runs (`SenseBall` node `K2Node_CallFunction_11`). The copies are safe to delete, but they haven't been deleted yet.
 - **Multiplayer status:** nothing in ball control is replicated yet (`BP_Football` has `bReplicates=false`). Possession runs locally per player. Phase 6 needs ball physics, touches and possession to run on the server. `TouchRandomness` uses random numbers, so it must be server-only.
-- **Known gaps:** `RequestTackle` only plays an animation; it never wins the ball. There are no other players to challenge yet.
+- **Known gaps:** (2026-12-14: tackling now wins the ball, see the tackling section.)
 
 ---
 
@@ -511,6 +511,58 @@ List each system here: what it does, where it lives, what it talks to.
 - **Sky:** `SM_SkySphere` is hidden in the editor and the game. Its flat blue dome was covering the real `SkyAtmosphere`. The atmosphere's `GroundAlbedo` is dark green (0.05, 0.09, 0.03), so below the horizon looks like distant land instead of grey. `SkyLight` intensity is 1 → 0.5 for deeper shadows. Fog density is 0.01.
 - **Exposure:** `PostProcess_Sunset` (an unbound PostProcessVolume in the outliner folder `Lighting`) has Exposure Compensation −0.8, so players and boards don't blow out to white. Change it there: lower is darker.
 - Shadows use Lumen and virtual shadow maps (already on in `DefaultEngine.ini`). Players cast long sharp shadows, checked in PIE through the broadcast camera.
+
+### Realistic moist grass (2026-12-14, `/Game/FootballPitch/Materials/M_PitchSurface`)
+- **How it's made:** everything is procedural, with no textures. The material's Custom HLSL node draws:
+  - the lines and the mowing stripes
+  - six layers of noise: wear patches, clumps, tufts, fine detail, and blade streaks stretched along the mowing direction
+  - yellow-green blade tips, dark roots and dry patches
+  - a normal map made from the noise gradient, plus a ±Y lean per stripe. That lean is what catches the light.
+  - The node has a second output, `Nrm`, wired to Normal.
+- **Stripes depend on the view:** the camera vector sets them, so they swap light and dark when seen from the opposite end and never fade below 50%.
+- **Shimmer at a distance:** each noise layer fades out as it gets smaller than a pixel.
+- **Moisture:**
+  - `Wetness` (Grass group, 0.6) darkens and saturates the colour and lowers roughness from 0.88 when dry to 0.6 when wet. The noise breaks the roughness up so the sheen glints instead of mirroring.
+  - Specular is 0.35. A wet roughness of 0.32 looked like wet tarmac, and 0.52 turned the pitch gold when looking into the sun.
+- **Tuning:** `BumpStrength` (1) scales the normal detail. The older parameters still work: `GrassColour`, `StripeWidth`, `StripeContrast` and `NoiseAmount`.
+- **Checked:** PIE broadcast camera and a low view into the sun. The cost on low-end GPUs has not been measured. The shader does about 24 hash lookups per pixel over the whole pitch.
+
+### Corner floodlights (2026-12-14, `/Game/FootballPitch/Stadium/Floodlights/`)
+- **`BP_Floodlight`** is built from engine shapes:
+  - `Pole`: a cylinder 46 m tall and 1.2 m wide.
+  - `Frame`: the lamp head, 10 × 5 m, tilted 30° down.
+  - `Lamps`: a glowing panel using `M_FloodlightLamp` (emissive `LampColour` × `Glow` 40). It doesn't cast shadows.
+  - `Flood`: a SpotLight, also pitched 30° down. Settings: 150,000 cd, 5600 K, cone 22°/40°, attenuation 160 m, source radius 120 for soft shadows, and shadows on.
+- **The switch:** `bLightsOn` (Floodlight category, default true) is instance-editable. The construction script shows or hides `Flood` and `Lamps`. The pole and head always cast sun shadows, which is how they shade the pitch in daylight.
+- **In the level:** four towers, `BP_Floodlight_C_0..3` (labelled Floodlight_NE/SE/NW/SW).
+  - They stand at (±6100, ±4250), on the pitch slab just behind the ad boards. The slab ends at ±6250/±4400; first placed further out, the towers sat off the slab and their shadows had nothing to land on.
+  - Each one is turned to face the centre spot.
+- **Checked:**
+  - In PIE, each player has a four-way cross of shadows.
+  - With the lights off in the editor, the poles cast long sun shadows across the pitch.
+  - From a wide shot, auto exposure adapts to the lit pitch, so the sky looks like night.
+- **Cost:** four shadow-casting movable spotlights plus the sun. Not yet profiled on a typical PC. If it's too heavy, turn off `CastShadows` on two of the lights, or lower the shadow resolution.
+- `shortcut:` the towers are made from engine basic shapes in plain colours. Replace them with a modelled tower mesh at the presentation phase.
+
+### Two-tier stands, inspired by Stamford Bridge (2026-12-14, `/Game/FootballPitch/Stadium/Stands/`)
+- **`BP_Stand`:** the construction script builds the whole stand from 5 InstancedStaticMesh cube components:
+  - `Steps`: concrete. `Seats`: red, a seat pan plus a backrest per seat. `Fascia`: white. `Roof`: dark. `Walls`: grey.
+  - **Profile:** a lower tier (16 rows, 80 cm deep, 38 cm rise, solid down to the ground), then a 4.5 m gap with a white fascia, then a steeper upper tier. The upper tier has 18 rows with a 55 cm rise and overhangs the lower tier by 3 m.
+  - **Structure:** a concourse wall, a full-height back wall, and a flat roof that overhangs the front of the upper tier by 4 m and has a white front edge.
+  - Every setting is instance-editable in the `Stand` category: `Length`, `ArcAngle`, `SeatSpacing` (52), `RowDepth`, `LowerRows`/`UpperRows`, rises, `UpperGapZ`, `UpperOverhang`, `RoofHeight` and `RoofOverhang`.
+- **Straight or curved:**
+  - `ArcAngle` = 0 gives a straight stand: `Length` runs along local X, centred on the actor, and rows go back along +Y. The actor sits on the front edge.
+  - `ArcAngle` > 0 curves the stand around the actor origin, from local +X towards local +Y. Use this for corners.
+- **How it works:** helper functions `AddPiece` (place one cube, straight or on the arc) and `Strip` (repeat pieces along one row).
+- **In the level:** the broadcast camera is on −Y and looks towards +Y.
+  - `Stand_Far` (BP_Stand_C_1): opposite the camera, at (−50, 4500), yaw 0, Length 12600.
+  - `Stand_End` (C_2): on the right of the camera, behind the −X goal, at (−6350, 50), yaw 90, Length 8900.
+  - `Stand_Corner` (C_3): at (−6350, 4500), yaw 90, ArcAngle 90. It joins the two without a gap.
+  - The near side and the +X end are open.
+- **Instance count:** about 30k seat instances in total.
+- **Checked:** editor views from the pitch, with no log errors. The default broadcast camera framing at kick-off barely shows the stands.
+- **Don't write ISM instances from an MCP script:** setting `PerInstanceSMData` with `set_properties` drops the last element, and 3,000 entries froze the editor for more than 10 minutes. Always build instances in the construction script.
+- `shortcut:` the stands are made of cubes and have no stairways, vomitories, end walls or crowd. The NW floodlight stands in front of the corner stand, and the stands' undersides are open, with no ground beyond the pitch slab.
 
 ### Outfield kit (2026-12-14)
 - **`/Game/Football/Materials/Kits/M_Kit_Outfield`**: one material on both mannequin slots that paints the kit by body region. A Custom HLSL node `KitRegions` reads `PreSkinnedPosition` (the rest-pose position, passed through a VertexInterpolator), so the kit follows animation. The regions, using rest-pose height z in cm (0 = feet) and side distance |x|: boots under 9, socks 9–50 (blue band 44–50), shorts 62–100 with |x|<24, shirt 100–153 with |x|<36 (cuffs at |x|>33, collar at z>148 with |x|<11). Everything else is skin.
@@ -562,6 +614,158 @@ List each system here: what it does, where it lives, what it talks to.
 - **Note:** PIE names shifted. Red players are `BP_FootballPlayer_C_9`–`_18`, and the spawned human is now `BP_FootballPlayer_C_19` (used to be `_9`). Update test scripts accordingly.
 - `shortcut:` red has no attacking or defending AI. Nobody presses, tackles or chases the ball (there's no tackle system yet). `UpdatePressure` and pass lane/mark logic still count *any* pawn, teammates included. Switch them to `SameTeam` = false when opponent AI arrives.
 - **Editor quirk:** compiling `BP_FootballPlayer` through MCP sometimes reports "Attempted to access REINST_BP_FootballPlayer_C_0 via property K2Node_DynamicCast_AsCharacter". It's a `LogScript` warning from a stale animation instance in a transient world, which the tool raises as an error; the compile and save still go through. It clears after a PIE start/stop.
+
+### Team tactics: possession-aware positioning (2026-12-14)
+- **Where:** all in `BPC_PlayerAI`, inside the existing `SupportTarget` (the `bHoldFormation` path). `ThinkAI` is unchanged: receiving, passing and the old fallback all still work as before. The human-controlled pawn never runs it.
+- **Possession:** the ball stores the last team to control it.
+  - `BP_Football.LastTeam` (int, -1 = nobody yet), with functions `SetLastTeam(Team)` and `GetLastTeam()`.
+  - `BPC_BallControl.SetPossession` calls `SetLastTeam(player.GetTeam())` whenever a player gains the ball.
+  - **Why on the ball, not "who has it now":** AI players pass almost instantly, so a current-carrier check almost never sees possession. Keeping it as one state on the ball also suits a server-authoritative setup later.
+- **`UpdateTeamPhase`** (runs every `DecisionInterval` 0.25 s, not every frame):
+  - Sets `Phase`: 0 = nobody has touched it yet (old behaviour), 1 = we attack, 2 = we defend.
+  - Sets `AttackSign`: team 0 attacks +X, team 1 attacks −X.
+  - Sets `CarrierLoc`, and whether I'm my team's nearest player to the ball.
+  - `bIsPresser`: when defending, my team's nearest player closes down the carrier if within `PressRadius`.
+  - `bChaseBall`: on a slow loose ball, my team's nearest player within `ChaseRadius` goes for it.
+- **`ComputeTacticalTarget`:** role comes from the formation spot's depth.
+  - Forward = more than −10 m from halfway on our side; defender = deeper than −25 m; everyone else is a midfielder.
+  - Depth = spot depth × compactness + push/drop + ball × `FormationShiftX`.
+  - **Attacking:**
+    - Push up by `AttackPush` and spread to `AttackWidth`.
+    - Forwards stay `StrikerLead` ahead of the ball; defenders stay at least `DefenderCover` behind it.
+    - Players keep `CarrierClearRadius` away from our own carrier, which leaves passing options.
+  - **Defending:**
+    - Drop back by `DefendDrop`; forwards drop only `ForwardDropScale` of that, so strikers stay higher.
+    - Narrow to `DefendWidth` and tighten to `DefendCompact`.
+    - Everyone but the forwards stays goal-side of the ball.
+    - Defenders and midfielders lean `MarkWeight` towards the nearest opponent within `MarkRadius`, standing `MarkGoalSide` goal-side of him.
+  - **Always:**
+    - Players are pushed apart from teammates closer than `SpacingRadius`.
+    - Depth is clamped to `BoxEdgeDist` from each goal line, and width to the touchlines.
+- **Movement quality (in `SupportTarget`):**
+  - The target eases in (`VInterpTo`, `TargetSmoothing`), so phase changes become runs, not snaps. Pressing and chasing skip the easing.
+  - A player settles within `ArriveRadius` and only moves again once his spot is `FormationArrive` (3.5 m) away, which stops jitter.
+  - He sprints only if more than `SprintDist` from his spot, or more than 3 m away when pressing or chasing.
+  - The existing `MoveTo` slows him on approach.
+- **Tuning** (`AI|Tactics`, instance-editable; set on the CDO, the player template and all 19 placed players):
+
+  | Group | Settings |
+  |---|---|
+  | Push and drop (cm) | AttackPush 900, DefendDrop 900, ForwardDropScale 0.4 |
+  | Compactness and width | AttackCompact 0.85, DefendCompact 0.7, AttackWidth 1.2, DefendWidth 0.8 |
+  | Roles (cm) | StrikerLead 500, DefenderCover 1200, BoxEdgeDist 600 |
+  | Pressing and chasing (cm) | PressRadius 1500, PressGoalSide 120, ChaseRadius 2500 |
+  | Marking | MarkRadius 800, MarkWeight 0.6, MarkGoalSide 150 |
+  | Spacing (cm) | SpacingRadius 900, CarrierClearRadius 700 |
+  | Movement | TargetSmoothing 1.5, SprintDist 900, FormationArrive 350, DecisionInterval 0.25 s |
+
+- **Verified in PIE:**
+  - **Human on the ball:** blue is Phase 1 and red Phase 2. Blue's back line moved from −3200 to about −2000, and red's from 3200 to 3135. Red's midfield dropped 4 m behind its kick-off line, and red ST2 pressed the human.
+  - **Ball given to a red midfielder:**
+    - Within 1 s `LastTeam` was 1 and the phases flipped.
+    - Over the next 4 s, blue's back line dropped from −2005 to −2463 and its midfield from −660 to −1218, while red's midfield pushed up from 1907 to 1097.
+    - The movement was smooth, with no snapping.
+  - Dribble regression: lost=2, near-miss collected, jog 442, sprint 754, 0 errors.
+- **Editor quirk:** recompiling `BPC_PlayerAI` after adding variables reset `bHoldFormation` to false on all placed players, which put them back in the old "cluster around the human" fallback. It was set back to true and saved. If players start bunching, check that flag first.
+- `shortcut:` no tackling, so a presser only shadows the carrier, and red AI passes instantly, so pressing against AI rarely shows. There are no runs in behind or off-ball runs timed to passes (forwards only hold `StrikerLead` ahead of the ball). There's no offside line, and keepers aren't part of the tactics. `UpdatePressure` still counts teammates. Upgrade with the tackle/opponent-AI phase.
+- `shortcut:` each AI scans all players with `GetAllActorsOfClass` every 0.25 s (20 players, so cheap). Move it to a team manager if squads or more agents grow.
+
+### Tackling: B wins the ball, AI tackles too (2026-12-14)
+- **Input:** `BP_FootballPlayer.KickButtonPressed`. If the button is `Shoot` (B / L), you don't have the ball and someone else does (`IsBallHeldByOther`), it calls `RequestTackle`. Otherwise it starts charging a shot as before. Shots and first-time shots on a loose ball are unchanged. A B release with no charge does nothing (`ReleaseCharge` checks `bCharging`).
+- **`RequestTackle`** (rewritten; it used to only add to `TackleCount` for the animation):
+  1. It only runs without the ball and once `TackleReadyTime` has passed. It sets `TackleReadyTime` to now + `TackleCooldown`, still adds to `TackleCount` (for the animation), and sets `TackleResult` to 2 (miss).
+  2. The ball must be within `TackleRange` (170 cm) and in front of the tackler (dot > `TackleConeDot` 0.2).
+  3. For an opponent who has the ball (`SameTeam` false), the win chance is `MapRangeClamped(distance, 60→TackleRange, TackleWinNear 0.85 → TackleWinFar 0.35)`.
+  4. **On a win:**
+     - the carrier gets `SetPossession(false, true)` (with the reclaim lockout)
+     - the tackler gets `SetPossession(true, false)`, which also sets `BP_Football.LastTeam`, so both teams switch phase
+     - the ball is nudged towards the tackler at `TacklePokeSpeed` 250
+     - `TackleResult` is set to 1
+     - the loser gets `BlockTackleFor(TackleRecoverTime 1.5 s)`, so he can't tackle straight back
+- **Why the tackler takes possession directly:** a loose poke ended up nearer the old carrier, who just collected it again (seen in PIE). This also follows the earlier rule that turnovers must be explicit, which suits a server-authoritative design: the server runs `RequestTackle`.
+- **AI:** in `BPC_PlayerAI.SupportTarget`, every decision tick (0.25 s), the team's presser (`bIsPresser`) calls `RequestTackle` with chance `AITackleChance` (0.2) when the ball is within `AITackleDist` (170). Blue and red use the same code, so AI against AI works too.
+- **Presser target changed:** the presser now heads for the ball, stopping `PressGoalSide` (now 90 cm) short of it on his own side, instead of standing 120 cm goal-side of the carrier. Before, he waited out of reach whenever the carrier faced away from him.
+- **Tuning:**
+  - `Tackle|Tuning` on the player: TackleRange 170, TackleCooldown 1.0, TackleWinNear 0.85, TackleWinFar 0.35, TacklePokeSpeed 250, TackleConeDot 0.2, TackleRecoverTime 1.5. Set on the CDO and all 19 placed players.
+  - `AI|Tactics`: AITackleDist 170, AITackleChance 0.2.
+  - `bReturnPass` on `BPC_PlayerAI` is now instance-editable, so you can make one AI player hold the ball.
+- **Verified in PIE:**
+  - **AI against you:** red ST2 won the ball from the human at kick-off on his first tackle (`TackleResult` 1, `LastTeam` 0 → 1). The win was recorded on the ball.
+  - **You against AI:** used the dev rig `/Game/Football/Dev/BP_TackleTestDriver` (`shortcut:` test only; set `bFire` and it calls `KickButtonPressed` / `KickButtonReleased("Shoot")` on player pawn 0).
+    - The human stood 95 cm behind a red midfielder holding the ball, with the ball 124 cm in front of him.
+    - First try missed (`TackleResult` 2), second won: the human had the ball, `LastTeam` 0, ball 46 cm in front of him.
+    - He kept it for the 1.5 s recovery; then, standing still, the red player tackled him back.
+  - **Before the fix:** a red AI presser tackled about twice a second, and you got the ball straight back. Both are fixed by the 0.2 chance, the 1.0 s cooldown and direct possession.
+  - **Dribble regression:** every phase is the same as the baseline (lost=2 by the end of the test, near-miss collected, jog 442, sprint 754, 0 errors). Then lost=3 and 4 *after* DONE, because red pressed and tackled the idle player. That's expected now.
+- `shortcut:` no attributes (tackling / strength / dribbling), no tackle angle or "from behind" penalty, no fouls, no slide tackle, and no tackle-specific animation beyond the existing `TackleCount` trigger. A missed tackle has no stumble or penalty beyond the cooldown. Uses `RandomFloat`, so it must run server-only for multiplayer.
+- **Known AI quirk** (from before tackling, now more visible): red AI on the ball passes straight to the nearest teammate, who passes it straight back, so the ball can ping-pong between two red players for a long time. Blue's presser only chases a loose ball when it moves slower than 500 cm/s. The fix is better on-ball AI (dribble/carry, pass choice): next phase.
+
+### Pass power picks the receiver: tap = nearest, hold = furthest (2026-12-14)
+- **Where:** `BPC_Kicking.AssistPass`, rewritten. Applies to ShortPass (A), LongPass (A + lift) and LoftedPass (X), only when the passer is player-controlled. AI passers always behave as a tap, i.e. nearest, which was the old behaviour. ThroughBall keeps the old "closest in cone" scoring and leads the runner.
+- **How:**
+  1. **First loop:** finds the nearest (`PassConeNear`) and furthest (`PassConeFar`) teammate inside the `PassConeAngle` (20°) stick cone, using the same filters as before: same team, not the passer, between 1.5 m and `K_MaxDist` × 300 cm.
+  2. **Power:** `p = MapRangeClamped(QueuedPower, MinChargePower 0.15 → 1, 0 → 1)`.
+  3. **Wanted distance:** `PassPowerWant = Lerp(near, far, p)`.
+  4. **Second loop:** in-cone score = `|distance − want| m + 2 m × angle/cone`, lowest wins. A light tap picks the nearest teammate and a full hold the furthest; in between it picks whoever is nearest to the wanted distance.
+  5. **Fallback** (nobody in the cone) is unchanged: `100000 + distance × (1 + angle / PassLockAngle)`.
+  6. Aim, `LockDist`, `bDistPacedPass` and the through-ball lead are unchanged, so pace still comes from the receiver's distance.
+- **New state** (`Kicking|State`, debug): `PassConeNear`, `PassConeFar`, `PassPowerWant`.
+- **Verified in PIE** (scripted queue from the human at (−4300, 0), with the 4-4-2 teammates ahead, one case per PIE session):
+
+  | Pass | Power | Teammates in the cone | Picked | Received |
+  |---|---|---|---|---|
+  | ShortPass | 0.15 | 14 / 30 / 40 / 42 m | 14 m | yes |
+  | ShortPass | 1.0 | 9 m (14°) and 35 m (0°) | 35 m | yes |
+  | LoftedPass | 1.0 | 17 / 30 / 43 m | 43 m | yes |
+  | LoftedPass | 0.15 | same | 17 m | yes |
+
+  - **Dribble regression:** unchanged (lost=2, near-miss collected, jog 442, sprint 754, 0 errors).
+  - **Test gotcha:** a scripted pass aimed behind a player who is facing forward hits his own capsule and rebounds the other way. Test with targets in front.
+- **Not verified:** gamepad feel, mid-power picks, the power bar's charge speed (how long "a hold" takes, from `K_ChargeTime`), and LongPass (same code path as ShortPass).
+- `shortcut:` the angle weight (2 m at the cone edge) is a hard-coded constant in `AssistPass`. A teammate standing on the line to the far target can still physically collect a ground pass (existing `TryReceive` shortcut); use X for over-the-top passes.
+
+### AI attacking: carry, pass into space when pressed, shoot (2026-12-14)
+- **Where:** `BPC_PlayerAI`. In `ThinkAI` the has-ball branch used to stop, face the human and queue a ShortPass. It now calls the new **`ThinkWithBall`**. The old nodes were deleted.
+  - Also deleted: the receive branch's **pre-queued one-touch return pass** (the `QueueKick` when the ball was within `ReturnQueueDist`). It aimed back along the ball's path and caused the endless red-to-red back-and-forth.
+  - Applies to every AI carrier, on both teams.
+- **Aiming:** `BPC_Kicking.UpdateKickAim` aims along `MoveDir` whenever the player has move input. So the AI steers its stick (`SteerTo(Loc, bSprint)` sets world-space `MoveInput` and sprint) towards the target and calls `QueueKick`. While `bKickQueued` is set, it keeps steering at `OnBallAim`, so passes and shots go on the run with no stop-and-turn.
+- **`ThinkWithBall`**, in priority order:
+  1. **Kick queued** → keep steering at `OnBallAim`.
+  2. **`bReturnPass` false** → stand still with the ball (handy for tests).
+  3. **Within `ShootRange`** (20 m) of the goal it attacks, and **|y| < `ShootMaxY`** (11 m) → `Shot` at `ShotPowerAI` 0.75, aimed at the far post (y ∓250).
+  4. **Nearest opponent within `PressedRadius`** (3 m) → `ChoosePass`. If there's a candidate, it steers at him and queues a `ShortPass`, or a `LoftedPass` when the lane is blocked (<1.5 m) and he's more than 15 m away, at `ReturnPassPower`. Otherwise it keeps carrying.
+  5. **Otherwise carry:**
+     - It steers to a point 6 m further towards the goal, with y = 0.9 × y (drifting inside) + `AvoidY`, clamped 3 m inside the touchline.
+     - `AvoidY` pushes sideways away from opponents within `AvoidRadius` (4.5 m) that are ahead.
+     - It sprints only when the nearest opponent is more than `DribbleSprintClear` (9 m) away.
+  - Attack direction: team 0 attacks +X, team 1 attacks −X; goal x = ±(`PitchHalfLength` + 150).
+- **`ChoosePass`:** for each teammate 5–35 m away (`MaxPassDist`):
+  - `open` = distance to his nearest opponent (capped at 10 m)
+  - `lane` = closest any opponent comes to the pass line (capped at 6 m)
+  - **score** = `open + PassLaneWeight 1.5 × min(lane, 4 m) + PassFwdWeight 0.25 × forward progress − 0.1 × distance`
+  - Anyone with `open < PassMinOpen` (2.5 m) is skipped as marked. The best score sets `OnBallAim` and `bPassLofted`.
+  - `AssistPass` then locks the nearest teammate within 20° of that aim; AI passes count as a tap.
+- **Off the ball (space between opponents):** `ComputeTacticalTarget`, when attacking, now also pushes each player's target away from opponents within `SpaceFromOpp` (5 m), the same way teammate spacing works. Supporting players drift into the gaps, which feeds `ChoosePass`.
+- **Tuning** (`AI|OnBall`, instance-editable): PressedRadius 300, ShootRange 2000, ShootMaxY 1100, ShotPowerAI 0.75, DribbleSprintClear 900, AvoidRadius 450, MaxPassDist 3500, PassMinOpen 250, PassFwdWeight 0.25, PassLaneWeight 1.5. Plus `AI|Tactics` SpaceFromOpp 500. Set on the CDO, the template and all 19 placed players.
+  - **State** (`AI|OnBallState`): PressDist, AvoidY, BestPassScore, TmpOpen, TmpLane, OnBallAim, bPassLofted.
+- **Verified in PIE** (ball given to `Red_RCM` at x 1883, human idle, blue AI defending with tackles on):
+  - The carrier ran 7 m upfield and passed when pressed (`PressDist` about 3 m).
+  - The receivers each carried on and released when pressed: about 6 passes, plus two first-time ones.
+  - `Red_ST1` carried from −2139 to −3056, then shot twice from inside 20 m.
+  - In total red went from its own half to the blue box in about 12 s.
+  - Red never lost it: blue's presser tackles at a 20% chance per 0.25 s, and red passes once a defender is within 3 m. 0 errors.
+- **Dribble regression now needs AI tackles off:**
+  - With them on, a red presser tackled the rig's player during `turn180jog` and carried the ball away (it used to pass it straight back), so every later phase read has=false.
+  - Rerun with `AITackleChance` 0 set on all PIE AI right after Start: baseline (lost=2, near-miss collected, jog 442, sprint 754, 0 errors).
+  - **Procedure:** after `StartPIE`, set `PlayerAI.AITackleChance` = 0 on `BP_FootballPlayer_C_0`–`_18` in the PIE world.
+- `shortcut:`
+  - no skill moves, shielding, crossing or through balls from the AI
+  - shots always go at the far post at a fixed power, and there's no goal / score / restart detection
+  - no off-the-ball runs in behind
+  - the "pressed" test counts any opponent within 3 m, even one behind the carrier
+  - `ChoosePass` is O(n²) over all players, only while pressed (about 200 checks, fine at 20 players)
+  - keepers are ignored by pressure and lanes
+  - the human's team AI carriers behave the same way, but auto-switch usually gives you control first
 
 ### Turn touches with left or right foot (2026-12-14)
 - **What:** when a dribble touch happens while the stick is ≥ `CutMinAngle` (30°) off the current heading, `ABP_FootballPlayer.CheckTouchEvent` plays **`Touch_Cut`** instead of `Touch_Dribble`. No change to `BPC_BallControl`; the ball physics are untouched.
@@ -751,7 +955,7 @@ Applies to short passes (A), long passes (A + lift) and lofted passes (X) that h
 
 - **Nothing has been playtested with a gamepad.** Every "verified" item was checked with scripted test drivers and numbers. Real-controller feel is the biggest unknown.
 - **AI teammates are basic.** They don't make runs or react to opponents (there are none yet), and with auto-switch off they always return the ball first time.
-- `RequestTackle` only plays an animation; it never wins the ball.
+- ~~`RequestTackle` only plays an animation~~ (fixed 2026-12-14: tackling wins the ball).
 - **Clutter:** two orphaned duplicate Tick chains in `BPC_BallControl`, one empty `Gamepad_FaceButton_Bottom` mapping in `IMC_Football`, an unused spring-arm camera with `IA_Look`/`IA_CameraZoom`, and an unused `L_FootballPitch` level (only `_1` is used).
 - `ExecuteKick` is one very large function (about 100 nodes). It's hard for a non-programmer to read; split it if it needs changing.
 
