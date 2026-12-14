@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-13 (passes reach the player + receiver auto-run)_
+_Last updated: 2026-12-14 (red rival 4-4-2 + TeamId; finesse shot curl; directional first touch; pass pacing; stick-first pass target selection; turn-touch animation)_
 
 ---
 
@@ -401,6 +401,58 @@ List each system here: what it does, where it lives, what it talks to.
     | runner (R1 running away at about 3.3 m/s, 24 m pass) | ❌ passed 1.08 m from him (was 2.29 m before the lead fix); not collected, because test receivers have AI and attraction off |
 
   - **Not verified:** gamepad feel, lofted and long passes with the new lead, real opponents (none exist), and the dribble regression (`AssistPass` is only used by the pass branch, so it wasn't re-run).
+- **Stick-first receiver selection (2026-12-14, supersedes the scoring and lead above):**
+  - **Bug found (measured on the 4-4-2 with teammates moving):**
+    - Aimed exactly at one teammate, the code picked someone else in 2 of 5 passes.
+    - The ball was aimed up to 17° off the chosen player's real position.
+  - **Causes:**
+    - Every pass was aimed at a position predicted up to 2.5 s ahead from the receiver's velocity. AI teammates keep shifting with the formation and then auto-run to the ball, so the prediction was wrong.
+    - The score also mixed in lane and marking penalties (both goalkeepers count as "opponents") and an angle + distance blend over a 90° cone, which judged angle against the predicted spot. Together these let a teammate the stick wasn't pointing at win.
+  - **New `AssistPass` (current positions only):**
+    - A teammate inside **`PassConeAngle` (20°, new, `Kicking|Tuning`)** of the stick always beats one outside it.
+    - Score = `distance m × (1 + angle ÷ cone)`, lowest wins. Within the cone the **closest** teammate is strongly preferred; angle only settles players at similar distances.
+    - **Fallback:** nobody in the cone → the same formula over `PassLockAngle` (90°).
+    - The pass is aimed **straight at the chosen player's current position**. `LockYaw` = target yaw, with no partial assist; the existing receiver auto-run brings him onto the ball.
+    - **ThroughBall** still leads the runner (single-step lead, `PassLeadTime` cap).
+    - Distance logic (`LockDist`) and `LockedPassErrorScale` 0 are unchanged.
+  - **No longer used** (kept for when opponents exist): `PassLaneRisk`, `PassLane*`, `PassMark*`, `PassNeutralAngleWeight`, `PassAssistStrength`. `PassAssistW` is now just 1 when locked and 0 when not.
+  - **Verified in PIE** (scripted queue from the human, teammates moving after a teleport, one case per PIE session):
+    - Short, 0° at a 26 m player with another 4° off at 6 m → the 6 m player, aim error 1.6°, received.
+    - Short, 12° off → the closest in-cone player (10°, 20 m), aim error 0.3°, received.
+    - Stick 45° off with nobody in the cone → fallback to the closest (9.6 m), received.
+    - Long, 3° off a 51 m player → the in-cone 22 m player, received.
+    - Lofted, 0° at 34 m → that player, received.
+    - Through ball: leads 17.6° ahead and was **not** collected; that's existing through-ball behaviour, since AI don't auto-run onto through balls.
+    - Dribble regression unchanged: lost=2, jog 442, sprint 754, 0 errors.
+  - **Not verified:** gamepad feel. Whether 20° and "closest wins" feel right: narrow `PassConeAngle` if passes go to a nearer player you weren't aiming at.
+  - `shortcut:` a non-target AI teammate standing on the pass line can still collect the ball (physical `TryReceive`). Selection already prefers the nearer in-line player, so this is rare.
+- **Distance-paced passes (2026-12-14):** a tap of A reaches the receiver at any distance. Pace comes from the receiver's distance, not from the power bar.
+  - **Which passes:** targeted ground passes (ShortPass). `AssistPass` sets the new `bDistPacedPass` (`Kicking|State`) when there's a target and the pass isn't a ThroughBall.
+  - **Length:** `LockDist` = the receiver's distance exactly. Before, it was `max(receiver, power distance)`, so a tap to someone 6 m away was hit for 16 m. Lofted and long passes already used the receiver's distance; ThroughBall still uses the power bar as a minimum.
+  - **Speed:** in `ComputeLaunchSpeed`, the ground branch now passes `GroundPassSpeed` an arrival speed of `Lerp(PassArriveNear 12, PassArriveFar 4) m/s` over `PassPaceNearDist 5` → `PassPaceFarDist 45` m, when `bDistPacedPass` is set. Otherwise it uses `K_ArriveSpeed` as before.
+    - Close passes are crisp. Far passes arrive softly; their launch is close to the minimum that still reaches, because air drag means a 46 m ground pass needs about 20 m/s.
+    - All four values are in `Kicking|Tuning` (instance-editable) and are set on the defaults, the BP component and placed players `C_0`–`C_8`.
+  - The power bar no longer changes targeted ground passes; a tap and a full press behave the same.
+  - **Verified in PIE** (power 0.15, the human passing to moving 4-4-2 teammates):
+
+    | Distance | Launch | Received |
+    |---|---|---|
+    | 6 m | 13.6 m/s | in 0.47 s |
+    | 21.6 m | 15.4 m/s | yes |
+    | 29 m | 16.6 m/s | in 1.9 s |
+    | 46 m | 20.2 m/s, slowing to a soft arrival | in about 3 s |
+
+    One early 9 m tap rolled past a moving receiver and wasn't repeated. Dribble regression: lost=2, near-miss collected, jog 442, sprint 754, 0 errors.
+- **Directional first touch (2026-12-14):** when the receiver is holding the stick, `BPC_BallControl.FirstTouch` and `Trap` now take the ball in stride along the stick direction.
+  - **Before:** the touch only damped the ball relative to the facing and right axes, keeping most of the pass's pace. During a turn the ball carried on in the pass direction for about 1 s, ending up to 130 cm away and 110° off the stick.
+  - **Now:** the pass's pace is absorbed. The new ball velocity = `MoveDir` × (player speed along the stick, at least 0, + `GetTouchPushSpeed` + any pass pace already along the stick × (1 − quality)). The same quality-scaled sideways randomness applies, and a trap keeps a small downward speed.
+  - **With no stick input** the old cushion touch is unchanged.
+  - **Verified in PIE** (6 m tap pass, receiver C_0 holding the stick):
+    - 47° off the pass line: the ball is within 5° of the stick from the first frame, 50 cm from the feet at 4.7 m/s, and normal dribble touches follow.
+    - 143° turn back: 39° on the first frame, then within 6° from 0.18 s, at a steady 60–70 cm.
+  - Dribble regression: lost=2, near-miss collected, jog 442, sprint 754, 0 errors.
+  - Not tested: a heavy or poor-quality touch on a hard long pass, which still lets some pace through by design.
+  - **Testing note:** with the editor window unfocused, `Use Less CPU when in Background` drops PIE to about 3 fps and the dribble regression fails randomly (lost=3–4). For scripted tests, set `EditorPerformanceSettings.bThrottleCPUWhenNotForeground` to false temporarily (restored to true afterwards). Check the frame rate by counting distinct `[frame]` tags in the `DRIBTEST` lines: 200 per 200 is healthy.
 - **Fix (2026-12-05): input froze after an auto-switch.**
   - **Symptom:** after a through ball, the user was holding the left stick when control switched to the teammate, and the player wouldn't move.
   - **Cause:** `BP_FootballPlayer.SetupInputAndCamera` re-adds the mapping context on every possess with `bIgnoreAllPressedKeysUntilRelease=True`, so the held stick was ignored until fully released.
@@ -446,6 +498,85 @@ List each system here: what it does, where it lives, what it talks to.
   - Teleporting the ball over the touchline gave a throw-in at y=−3350.
   - The dribble regression test was unchanged (no possession lost, lost=2 from the pass and tackle), and no rule fired during it. There were no runtime errors.
   - **Not verified:** how it looks from the broadcast camera, and playing it with a real controller.
+
+### Pitchside advertising boards (2026-12-14)
+- **Assets:** `/Game/FootballPitch/Stadium/AdBoards/`. `M_AdBoard` is lit, with the texture also fed into emissive × `Glow` (0.25; it was 0.6 and looked washed out in the sunset) so it reads like an LED board. There's one instance per sponsor: `MI_Ad_Midayer`, `MI_Ad_4MiDabler`, `MI_Ad_PaddyDuncan` and `MI_Ad_Barone`. The textures are `T_Ad_*` (2048×256, `NeverStream` on, so they never show up blurry).
+- **In the level:** 42 engine cubes (8 m × 0.9 m × 15 cm), in the outliner folder `Stadium/AdBoards`. There are 13 along each touchline at y=±3900 (5 m out) and 8 behind each goal at x=±5850. The sponsors rotate. Each cube's front and back faces both read correctly, so you don't need to worry about which way it faces.
+- **Swapping an ad:** pick a board and change its material in Details. To change an ad's artwork, re-import its PNG. The source images were made with a PowerShell script and aren't stored in the repo.
+- The cubes keep their default collision, so a ball or a player that goes far out of play will bounce off them, as in a real stadium.
+- `shortcut:` there are 42 separate actors, not a reusable Blueprint, and the ads are static images, not animated LED. Replace them with an instanced Blueprint once a stadium is built.
+
+### Sunset lighting (2026-12-14)
+- **Sun** (`DirectionalLight_0`): pitch −7°, yaw 15°. That's a low sun at the −X end, so shadows stretch towards +X. Temperature 4000 K, intensity 8, shadow distance 250 m, contact shadows 0.05 and cloud shadows on. It's the atmosphere's sun light, so the sky's colour comes from the sun's angle. Raise the pitch (for example to −25°) for afternoon light. Below 4000 K the grass turns khaki.
+- **Sky:** `SM_SkySphere` is hidden in the editor and the game. Its flat blue dome was covering the real `SkyAtmosphere`. The atmosphere's `GroundAlbedo` is dark green (0.05, 0.09, 0.03), so below the horizon looks like distant land instead of grey. `SkyLight` intensity is 1 → 0.5 for deeper shadows. Fog density is 0.01.
+- **Exposure:** `PostProcess_Sunset` (an unbound PostProcessVolume in the outliner folder `Lighting`) has Exposure Compensation −0.8, so players and boards don't blow out to white. Change it there: lower is darker.
+- Shadows use Lumen and virtual shadow maps (already on in `DefaultEngine.ini`). Players cast long sharp shadows, checked in PIE through the broadcast camera.
+
+### Outfield kit (2026-12-14)
+- **`/Game/Football/Materials/Kits/M_Kit_Outfield`**: one material on both mannequin slots that paints the kit by body region. A Custom HLSL node `KitRegions` reads `PreSkinnedPosition` (the rest-pose position, passed through a VertexInterpolator), so the kit follows animation. The regions, using rest-pose height z in cm (0 = feet) and side distance |x|: boots under 9, socks 9–50 (blue band 44–50), shorts 62–100 with |x|<24, shirt 100–153 with |x|<36 (cuffs at |x|>33, collar at z>148 with |x|<11). Everything else is skin.
+- **Colours:** `ShirtColor`, `ShortsColor`, `SocksColor`, `TrimColor` and `SkinColor` are vector parameters. Make a Material Instance for an away kit or opponents. The style is Chelsea 2012 home, with no crest, sponsor or maker logos (trademarks).
+- **Applied:** `OverrideMaterials` on the `BP_FootballPlayer` mesh, and on the level-placed `BP_FootballPlayer_C_0`. The goalkeeper keeps `MI_KeeperKit`.
+- `shortcut:` the kit is painted onto the body. There's no cloth simulation, because that needs a separate shirt/shorts skeletal mesh rigged to the Manny skeleton (from Fab, or modelled in Blender), which then gets a Chaos Cloth asset. The region cut-offs only fit `SKM_Manny_Simple`.
+
+### Blue team in a 4-4-2 (2026-12-14)
+- **In the level** (outliner folder `Teams/Blue`), attacking +X, which is right to left on the broadcast camera:
+  - **Back four** at x≈−3200: `Blue_RB` (y +2200), `Blue_RCB` (+750), `Blue_LCB` (−750), `Blue_LB` (−2200).
+  - **Midfield four** at x≈−1600: `Blue_RM` (+2300), `Blue_RCM` (+800), `Blue_LCM` (−800), `Blue_LM` (−2300).
+  - **Strikers:** you (the GameMode puts you on the centre spot) and `Blue_ST2` (the old `Teammate_1`, now at −400, −900).
+  - **`Blue_GK`:** a second `BP_Goalkeeper` at x=−5150. `BPC_Goalkeeper.InitKeeper` finds the goal on its own side, so it needs no changes.
+- **Formation AI** (`BPC_PlayerAI`): the new function `SupportTarget` is called just before the support `MoveTo` (ThinkAI `K2Node_CallFunction_54` → `_41`).
+  - If `bHoldFormation` is on (instance-editable; on for the 9 placed players, off on the template), the player's location the first time it runs is stored as `FormationSpot`. The player then holds `FormationSpot + ball × (FormationShiftX 0.35, FormationShiftY 0.25)`.
+  - Otherwise it does what it did before: the support spot 6 m ahead of you.
+  - **To change the formation:** drag the players in the editor.
+  - Receiving, meeting the ball and return passes are unchanged.
+- **Why not set `FormationSpot` directly:** the MCP `set_properties` call only writes X on vectors of placed actors, so the spot is taken from where the player stands at kick-off instead.
+- **Verified in PIE:** at kick-off all 9 were on their spots. With the ball moved to (3000, 1500), every player shifted by about (+980, +350) and the shape held. Both keepers advanced to about ±4810. There were no gameplay errors (the only log errors came from editor-tool calls made during PIE).
+- `shortcut:` the human's spawned pawn has no formation spot. If you switch away from it, it goes back to the old "support the human" behaviour. AI players don't go back to their spots at kick-off; they just walk there. (Teams added 2026-12-14, see the red team section.)
+
+### Red rival team in a 4-4-2 + teams (2026-12-14)
+- **Teams:**
+  - New `BP_FootballPlayer.TeamId` (int, `Football|Team`, instance-editable): blue/you = 0, red = 1.
+  - New functions on the player:
+    - `GetTeam()` returns the player's `TeamId`.
+    - `SameTeam(Other) → bSame` casts `Other` to a player and compares teams; it returns false if `Other` isn't a player.
+  - **Used in:**
+    - `BPC_Kicking.AssistPass`: the target loop only considers same-team players. The condition is `NotEqual AND SameTeam`, with the call inserted before the loop's branch.
+    - `BP_FootballPlayerController.SwitchToNearestToBall`: you can only switch to your own team.
+    - Auto-switch follows `LockTarget`, so it's covered too.
+- **Red players** (outliner `Teams/Red`, placed `BP_FootballPlayer` facing yaw 180, `TeamId` 1, `PlayerAI.bHoldFormation` on, mesh `OverrideMaterials` = `/Game/Football/Materials/Kits/MI_Kit_Red` on both slots):
+  - Red attacks −X. It's the blue shape mirrored, with each player's right side at −Y.
+  - **Back four** at x 3200: `Red_RB` (y −2200), `Red_RCB` (−750), `Red_LCB` (+750), `Red_LB` (+2200).
+  - **Midfield four** at x 1600: `Red_RM` (−2300), `Red_RCM` (−800), `Red_LCM` (+800), `Red_LM` (+2300).
+  - **Strikers** `Red_ST1` / `Red_ST2` at (950, ∓500), outside the centre circle at kick-off.
+  - The existing `BP_Goalkeeper` at +X (`MI_KeeperKit`) keeps red's goal.
+- **`MI_Kit_Red`:** a Material Instance of `M_Kit_Outfield`. Shirt, shorts and socks are (0.55, 0.01, 0.015) and trim is light grey. It reads slightly orange under the sunset light; deepen `ShirtColor` if wanted.
+- **What red does now:** the same `BPC_PlayerAI.ThinkAI` as blue AI.
+  - They hold their formation spot, shifted with the ball.
+  - They step in and collect a ball rolling at them, which works as interceptions.
+  - With the ball they stop, face you and play a short pass to a red teammate (`bReturnPass`).
+- **Verified in PIE:**
+  - At kick-off all 10 red players were on their spots with `TeamId` 1, and the human is `TeamId` 0.
+  - A short pass aimed straight at `Red_ST1` (11 m, 0°) did **not** lock to him. It locked to the blue `C_0` through the existing fallback cone.
+  - Dribble regression: lost=2, near-miss collected, jog 442, sprint 754, 0 errors. An editor capture shows both 4-4-2 shapes.
+  - **Not verified:** manual switching (LB/Tab) near red players, which can't be pressed from a script; red AI passing among themselves in a real match.
+- **Note:** PIE names shifted. Red players are `BP_FootballPlayer_C_9`–`_18`, and the spawned human is now `BP_FootballPlayer_C_19` (used to be `_9`). Update test scripts accordingly.
+- `shortcut:` red has no attacking or defending AI. Nobody presses, tackles or chases the ball (there's no tackle system yet). `UpdatePressure` and pass lane/mark logic still count *any* pawn, teammates included. Switch them to `SameTeam` = false when opponent AI arrives.
+- **Editor quirk:** compiling `BP_FootballPlayer` through MCP sometimes reports "Attempted to access REINST_BP_FootballPlayer_C_0 via property K2Node_DynamicCast_AsCharacter". It's a `LogScript` warning from a stale animation instance in a transient world, which the tool raises as an error; the compile and save still go through. It clears after a PIE start/stop.
+
+### Turn touches with left or right foot (2026-12-14)
+- **What:** when a dribble touch happens while the stick is ≥ `CutMinAngle` (30°) off the current heading, `ABP_FootballPlayer.CheckTouchEvent` plays **`Touch_Cut`** instead of `Touch_Dribble`. No change to `BPC_BallControl`; the ball physics are untouched.
+- **Which foot:** if the ball is more than `CutBallSideDist` (10 cm) to one side, that side's foot is used. Otherwise the foot on the *outside* of the turn is used, giving an inside-of-the-foot cut (e.g. turning right → left foot). Turn direction = sign of `NormalizeAxis(DesiredMoveYaw − CurrentMoveYaw)`; a positive value means turning right.
+- **Pose:** `AdvanceAction` sets `CutPitchR/L`, which swings the leg sideways towards the new direction, and `CutYawR/L`, which turns the foot. These feed the Pitch/Yaw pins of the thigh `MakeRotator`s in `UpdateFootballPose`. They're shaped with `EvalEnv` (35% wind-up → 100% at contact → 55% follow-through).
+  - Inside cut: `CutInsideLat` 18°, `CutInsideTwist` 30° (the toe turns out to show the instep).
+  - Outside cut: `CutOutsideLat` 14°, `CutOutsideTwist` 20° (the toe turns in).
+  - Forward swing, knee bend, lean and arms come from the `A_*` maps: Touch_Cut timing (0.38, 0.07, 1), thigh (−8, 20, 8), knee (30, 25, 10), body (20, 6, 3), arms (30, 10, 0).
+- **Axis check (component space):** a positive thigh Pitch moves the leg to the player's left; a positive Yaw turns the toe to the right. Both were confirmed with Simulate captures.
+- **Verified:**
+  - Simulate: legs visibly swing sideways and the feet turn.
+  - Dribble regression: Touch_Cut fired 5× (180° turns and zig-zag); possession was held in every dribbling phase; lost=2; jog 442, sprint 754; no errors.
+  - **Not verified:** which foot was chosen for each cut (it isn't logged), and how it looks at full speed with a real controller. The `cut90` phase didn't trigger a Cut (the touch landed under 30° of stick offset).
+- **Tool note:** during normal PIE, `CaptureViewport` renders the *editor* world, not the running game. To take screenshots of live animation, use Simulate.
+- `shortcut:` procedural bone offsets, not mocap. For truly realistic touches, import football turn/cut animations (e.g. Fab), retarget them to Manny and add them to the existing `A_Anim` map under `Touch_Cut`.
 
 ### Teammate, AI and player switching (milestone 2, 2026-12-04)
 - **Teammate:** a second ordinary `BP_FootballPlayer` placed in the level as `Teammate_1` (1500, 1200). Unreal gives it a plain `AIController` automatically (Auto Possess AI = Placed in World). It uses exactly the same movement, ball-control and kicking components as you.
@@ -541,20 +672,45 @@ Applies to short passes (A), long passes (A + lift) and lofted passes (X) that h
   All 8 shots were on target, with 0 errors. The height varies by about ±50 cm, because the existing loft error is random.
 - **Not verified:** feel on a pad, and shots from beyond 22 m (full power will likely go over the bar, which is intended).
 
-### Finesse shot curls by side of the goal (2026-12-05, RB + B, `FinesseShot`)
-- **The curl direction now comes from where the shooter stands.** It used to come from the stick angle relative to the body.
-  - New function `BPC_Kicking.UpdateFinesseSide` runs right after `UpdateKickAim` in `ExecuteKick`. It sets `bFinesseLeftSide = (player.y × sign(player.x)) < 0`.
-  - That bool replaces the old `aim-vs-facing < −0.5` check, which fed both the `FinesseAimOffset` yaw sign and the side-spin sign.
-  - **Right of the goal** (facing it): "right foot", aims `FinesseAimOffset` to the right, side-spin bends the ball right → left.
-  - **Left of the goal:** the mirror, left → right.
-  - `shortcut:` "side" assumes the goals sit on the X axis at the pitch ends and uses the nearer one (the sign of x). Use the actual targeted goal if goals ever move. There's no real foot choice or animation mirroring yet.
-- **Values:** `K_Curl` FinesseShot 45 → 130, `FinesseAimOffset` 5 → 9° (now instance-editable). Set on the defaults, the BP component and the placed `C_0`.
-- **Verified in PIE (`BP_LiftTestDriver`, 22 m out, 9 m to each side, power 0.6, stick at the goal centre):**
-  - Finesse from the right bowed out 110–112 cm and curled right → left, crossing at y −18 and −36.
-  - Finesse from the left bowed out 111–130 cm and curled left → right, crossing at y 50 and 195.
-  - Plain shots from the same spots stayed straight (bulge under 15 cm).
-  - All on target, 0 errors. Before the value change the bulge was only 24–53 cm.
-- **Not verified:** pad feel, finesse from inside the box or very wide angles, and lifted finesse shots (at 0.6 power these stayed low).
+### Finesse shot: pronounced, stick-directed curl (2026-12-14, RB + B, `FinesseShot`; replaces the 2026-12-05 version)
+- **Why the old finesse barely curled:**
+  - The curl direction came only from which side of the goal the shooter stood on, not from the stick.
+  - A fixed 9° outward aim (`FinesseAimOffset`) didn't match the real bend, so the ball usually ended up near the middle of the goal.
+  - Shots also went flat or bouncing. `BP_Football.ApplyMagnus` only runs while the ball is airborne (`bIsGrounded` false), so a rolling or skidding ball loses all of its curl.
+- **Physics:** unchanged and still real. Side-spin about Z is passed to `BP_Football.KickBall`, and `ApplyMagnus` adds `MagnusK · (ω × v)` each frame (capped at `MaxMagnusAccel` 1500). Nothing changes direction in mid-flight.
+- **`BPC_Kicking.UpdateFinesseSide` (rewritten):** works out the curl direction from the stick, using the goal that `KickAimYaw` points nearest to.
+  - The stick aimed right of that goal's centre bends the ball right, into the right corner. Left bends it left.
+  - Within `FinesseCentreDeadzone` (1.5°) of the centre it falls back to the old rule: bend towards the far post from where the shooter stands.
+  - `bFinesseLeftSide` now means "curl to the right" (name kept so existing nodes still work).
+  - It's now called at the start of `StartKick` as well as in `ExecuteKick`, so the animation knows the foot during the wind-up.
+- **New `BPC_Kicking.ShapeFinesse(KickType, Power, BaseYaw, DistCm, SpeedMPS, Loft, Spin) → OutYaw, OutLoft, OutSpin`:** sits in `ExecuteKick` just before `KickBall`. It passes values straight through for any kick with `K_Curl` ≤ 20, so normal shots and passes are untouched.
+  - **Spin** = the existing side-spin (`K_Curl` × attribute `spinmul` + error) × `Lerp(1, 1 − FinesseCurlPowerLoss, Power)`. More power means less curl; the physics adds to this, because a faster ball has less time to bend.
+  - **Aim:** the launch yaw is pushed outside the target by `atan(bend / D)`. `bend` is the analytic Magnus deflection with quadratic drag: `MagnusK·ω/v0 · (e^{cD}(cD−1)+1)/c²` × `FinesseAimCalib`, with c = `AirDragK`. This means the ball starts wide and curls back onto the stick's target. It's stored in `LastFinesseBend` for debugging.
+  - **Loft:** solved so that the ball arrives at the goal line at `Lerp(FinesseArriveLow 70, FinesseArriveHigh 150, Power²)` cm. It stays airborne, so it curls the whole way, and it dips into the bottom corner. The existing random loft error is kept on top.
+  - `DistCm` = the distance to the locked aim point on the goal line, or 20 m when shooting into space.
+  - `LastKickLoft` now records the loft actually used.
+- **Values** (`Kicking|Tuning`, instance-editable, set on the defaults, the BP component and `C_0`–`C_8`): `K_Curl` FinesseShot 130 → **240**, `FinesseCurlPowerLoss` 0.45, `FinesseArriveLow` 70, `FinesseArriveHigh` 150, `FinesseAimCalib` 1.0, `FinesseCentreDeadzone` 1.5. `FinesseAimOffset` was removed.
+- **Attributes:**
+  - The finesse error and spin already scale with the `Curl` attribute (`GetAttributeMultipliers`), and body angle, running speed and ball offset already add error.
+  - `shortcut:` there is no preferred-foot or weak-foot attribute yet. A right-footer curling right uses the left foot with no penalty. Add `PreferredFoot` + `WeakFootAccuracy` when player data exists.
+- **Animation (`ABP_FootballPlayer`):**
+  - `CheckKickEvent` now sets the foot for a finesse: `bActionLeftFoot = bFinesseLeftSide`, because the inside of the left foot curls the ball right.
+  - It also sets `CutLat`/`CutTwist` = ±`CutInsideLat`/`CutInsideTwist`. `AdvanceAction` applies that wrap envelope for `Kick_FinesseShot` as well as `Touch_Cut`, so the leg sweeps across the body.
+  - Checked in a Simulate capture, slowed down: the leg crosses in front of the standing leg with the foot turned out.
+  - `shortcut:` this is procedural; a mocap finesse clip can go in `A_Anim["Kick_FinesseShot"]`.
+- **Verified in PIE** (scripted shots at +X, keepers moved away, `D` = distance from the goal line):
+
+  | Shot | Launch yaw | Bulge | Crosses the goal line at | Height there | Max height |
+  |---|---|---|---|---|---|
+  | Centre, 20 m, aim left corner (y −300), power 0.5 | 7.9° (aim −8.5) | 1.49 m | y −292 | 37 cm | 1.5 m |
+  | Same, aim right corner (+300) | −7.9° | 1.47 m | y +262 | 37 cm | 1.5 m |
+  | Same as the first, power 0.95 | 3.6° | 0.95 m | y −221 | 88 cm | 1.75 m |
+  | From the right (y 900), 18 m, far corner (−300), power 0.2 | −8.8° (aim −33.7) | 2.27 m | y −219 | 74 cm | 1.96 m |
+  | Normal **Shot**, centre, 20 m, aim left, power 0.5 | — | 1 cm (straight) | — | — | — |
+
+  - The first two rows ran with arrival heights 45/120. The values were raised to 70/150 afterwards, because the ball was skimming down to 17 cm just before the line.
+  - Dribble regression: lost=2, near-miss collected, jog 442, sprint 754, 0 errors.
+- **Not verified:** pad feel; finesse with a keeper in goal; one-touch finesse; very wide angles; from inside 10 m (less bend, by design); shots from beyond 25 m.
 
 ### Ball ground friction (2026-12-05)
 - **Three values must stay in step:**
