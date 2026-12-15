@@ -1290,3 +1290,23 @@ Recommended order (assessment 2026-12-04):
 1. **First gamepad playtest (you):** the kick-about loop is built. Play it and write down what feels wrong; that becomes the tuning list.
 2. **Playtest milestone 2 (you):** pass to the teammate, press LB / Tab to switch (check the blue circle follows you), and turn `bAutoSwitchOnPass` off to try wall passes.
 3. **One opponent + challenges:** a chase/jockey AI, tackles that actually win the ball through `SetPossession(false, true)`, and shoulder contests. That gives a 1v1 or 2v1 with a score.
+
+### Full-match playtest (scripted pad input) + fixes (2026-12-15)
+- **How:** 10 real minutes (90 match minutes at `MatchClockScale` 9), 4 chunks of 150 s, as blue through the gamepad functions (`HandleMove`, sprint, `KickButtonPressed/Released` for Pass/Through/LongBall/Shoot, tackle, slide, `OnSwitchPressed`). A script made the decisions (`shortcut:` a bot, not a human with a pad).
+  - The rig `Dev/BP_TackleTestDriver` gained `Button`/`HoldTime`/`bPress` (press and hold any kick button), `bSprint` and `bSwitch`.
+  - PIE was restarted once, so the totals are per chunk.
+- **Seen:**
+  - Blue had 9 shots and 5 goals; red had **0 shots** despite about 50% of ball time.
+  - Shoulder and tackle results were all three kinds (clean, failed, loose ball), and there were 5–9 possession changes per chunk.
+  - Lots of throw-ins (12 in about 6 min).
+  - No Blueprint runtime errors in match play. The `DuelFactor` "Accessed None Other" in the log is from before the self→Other relink fix and did not recur.
+- **Fixed:**
+  - **Keeper too weak:** `BPC_Goalkeeper` `DiveReach` 130→**155** and `DiveSpeedMax` 520→**570** (CDO and both placed keepers).
+    - Practice shots from 13–17 m: before, 1 save from 6 on target; after, **7 saves from 12 on target (58%)**.
+    - 175/620 was tested too and gave 80%, which is too strong.
+  - **Empty A-button mapping** removed from `IMC_Football`. It caused the "Key Mapping with a blank action" warning; A → `IA_Pass` is still there.
+- **Found, not fixed:**
+  - **Red AI never shoots:** it needs to reach 20 m and |y| < 11 m (`ShootRange`/`ShootMaxY`) and it passes when pressed within 3 m, so it never gets there against blue's press. Next: shoot from 25 m when not pressed, plus forward runs.
+  - **Players briefly overlap** in crowds (centres 6–46 cm apart, capsules touch at 70). A head-on run into a standing player stops at exactly 70 cm, so collision works. Suspect two characters pushing at once, or `Kickoff` teleporting the human without a sweep.
+  - **Loose ball idle 10 s** once at (−31, −27) m, and nobody went for it. Not reproduced.
+  - The keeper always parries (shots are above `CatchMaxSpeed` 1800), so there are no catches from 15 m. Fine for now.
