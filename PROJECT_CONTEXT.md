@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-15 (permanent 4-4-2 roles + role tactics; menu from Play; main menu modes)_
+_Last updated: 2026-12-15 (close control: attribute-driven touches, quality-scaled control zone, shielding, foot–ball contact sync)_
 
 ---
 
@@ -453,6 +453,33 @@ List each system here: what it does, where it lives, what it talks to.
   - Dribble regression: lost=2, near-miss collected, jog 442, sprint 754, 0 errors.
   - Not tested: a heavy or poor-quality touch on a hard long pass, which still lets some pace through by design.
   - **Testing note:** with the editor window unfocused, `Use Less CPU when in Background` drops PIE to about 3 fps and the dribble regression fails randomly (lost=3–4). For scripted tests, set `EditorPerformanceSettings.bThrottleCPUWhenNotForeground` to false temporarily (restored to true afterwards). Check the frame rate by counting distinct `[frame]` tags in the `DRIBTEST` lines: 200 per 200 is healthy.
+- **Close control pass (2026-12-15): attributes, less magnet, shielding, foot sync.** Checked against the "close control and dribbling" spec. Already in place: small touches when slow and big ones at sprint (`GetTouchPushSpeed`), turn and cut touches that follow the stick and are limited by speed (`TurnTouchMaxAngle*`, `Touch_Cut` with left/right foot), and first touches that depend on pass speed (`FirstTouchEasySpeed/HardSpeed`). This pass adds the missing parts:
+  - **Attributes shape every player's touch (`BPC_BallControl.ApplySkills`, runs once at BeginPlay after `InitRefs`).**
+    - Dribble skill = (0.5 × `AttrDribbling` + 0.3 × `AttrBallControl` + 0.2 × `AttrAgility`) ÷ 100. It scales `LeadDistanceWalk/Jog/Sprint` by `Lerp(SkillTouchScaleLow 1.4, SkillTouchScaleHigh 0.8)` (poor dribblers push the ball further) and `TouchRandomness` by `Lerp(SkillErrorScaleLow 2.0, SkillErrorScaleHigh 0.5)`.
+    - First-touch skill = (0.6 × `AttrBallControl` + 0.4 × `AttrBalance`) ÷ 100. It scales `FirstTouchQuality` by `Lerp(FirstTouchSkillLow 0.6, FirstTouchSkillHigh 1.15)`, clamped to 1.
+    - The defaults are set so a 70-rated player is almost unchanged: ×0.98 touch length, ×0.95 error, first-touch quality 0.85 → 0.837 (measured in PIE).
+    - `shortcut:` applied once at match start, because attributes are fixed. If attributes ever change mid-match (fatigue, injuries), turn this into a per-touch calculation instead of re-running it, since re-running would compound the scaling.
+  - **Less magnetic first touch (`ApplyLeash`).** The control-zone pull is now `MapRangeClamped(LastTouchQuality, LeashQualityLoose 0.45 → LeashQualityFull 0.8, 0 → LeashMaxAccel)` instead of always full. Dribble and settle touches have quality 1, so normal dribbling is unchanged. A heavy first touch (a hard pass, a poor first-touch skill, or both) gets a weaker pull or none at all, so the ball can genuinely run away until the next dribble touch reaches it. This is the "Stage 3" item from the assessment. (This replaced the always-true `SelectFloat` `K2Node_CallFunction_169`.)
+    - Example (70 rating): an arrival relative speed of 4 m/s gives quality 0.84 and the full pull; 12 m/s gives 0.60 and a 43% pull; 20 m/s gives about 0.29 and no pull.
+  - **Shielding (`BPC_BallControl.ShieldedChance(BaseChance, Tackler)`, called in `BP_FootballPlayer.RequestTackle` on the carrier's component).** Win chance × (1 − `ShieldMax` 0.6 × body-between × strength).
+    - Body-between = dot(carrier→ball, tackler→carrier), clamped to 0–1. It's 1 when the carrier's body is exactly between the tackler and the ball, and 0 from the side or front.
+    - Strength = (0.6 × **`AttrStrength`** (new, `Attributes`, 70) + 0.4 × `AttrBalance`) ÷ 100.
+    - AI tackles use the same function. Slide tackles (`SlideWinChance`) are **not** shielded yet.
+    - **Verified in PIE** (base chance 1.0, carrier 70/70): directly behind 0.58, 45° behind 0.70, side 1.0, front 1.0, exactly as the formula predicts. Probe: `BP_TackleTestDriver.bProbe` (new, dev only) prints `SHIELDPROBE chance=` for the rig's own position against pawn 0.
+    - `shortcut:` the carrier doesn't yet turn their body to shield or slow down into a shielding stance. This is a geometry + attribute bonus only; add a shield stance and animation when animation assets exist.
+  - **Foot–ball contact sync.**
+    - Before, `ApplyTouch` pushed the ball on the same frame the touch animation *started*, and the foot only reached full extension 0.07 s later, so the ball left before the foot arrived. `Touch_Dribble` also lasted 0.28 s while touches came every 0.2 s, so `StartFootballAction` ignored every second touch, and those touches had no leg movement at all.
+    - Now `ApplyTouch` calls **`ScheduleTouch`**. For `Dribble` touches it stores the velocity (`PendingTouchVel`, `bPendingTouch`, `PendingTouchTimer`) and **`UpdatePendingTouch`** (on the tick, right after `SenseBall`) launches it after `TouchContactDelay` (0.07 s, the same as the `Touch_Dribble` contact time in `A_Timing`), through **`LaunchTouchBall`**. The animation still starts at decision time, so the foot and the ball now meet. Losing possession during the delay cancels the pending touch.
+    - Every other touch type (FirstTouch, Trap, StopTurn, Settle) still launches immediately. Delaying `StopTurn` produced an extra possession loss at the hard stop in testing (the push was worked out, then applied after the ball had moved), so it was excluded.
+    - `A_Timing[Touch_Dribble].x` 0.28 → **0.19 s**, so each touch's animation finishes before the next touch.
+    - If you retime the touch animation (or import real clips), keep `TouchContactDelay` equal to the clip's contact time.
+  - **Tuning:** `Ball Control|Skill` (the skill ranges and `ShieldMax`), `BallControl|Leash` (`LeashQualityLoose/Full`), `Ball Control|Tuning` (`TouchContactDelay`). Set to 0 / −2 / −1 / 1 to switch each part off (see the A/B below). All are instance-editable and set on the defaults, the `BallControl` template and all 19 placed players.
+  - **Dribble regression (`BP_DribbleTestDriver`, A/B in the same session):**
+    - **With the new settings neutral:** lost=4. The 2 expected losses (pass, tackle) plus 2 at the *start* of `sprint` and `sprint2`, because the driver presses sprint while holding the ball and that now fires the RT knock-on (2026-12-15). `nearmiss` was not collected.
+    - **With the new settings:** the same 4 losses at the same moments, jog 442, sprint 754, average walk/jog ball distance 39/38 cm, 0 runtime errors.
+    - So the knock-on losses and the `nearmiss` miss **predate this change**. (Superseded the same day: the knock-on now keeps possession, and the regression is back to lost=2; see the RT knock-on section.)
+    - Testing note: Play on the pitch level now opens the main menu, so the driver tests need `bSkipMenu` ticked on `BP_FootballGameMode` (switched back off afterwards).
+  - **Not verified:** a hard-pass reception showing the ball running away (the formula and wiring were checked, but there was no scripted pass test), how the contact sync looks on screen, low- or high-attribute players in play, and feel on a gamepad.
 - **Fix (2026-12-05): input froze after an auto-switch.**
   - **Symptom:** after a through ball, the user was holding the left stick when control switched to the teammate, and the player wouldn't move.
   - **Cause:** `BP_FootballPlayer.SetupInputAndCamera` re-adds the mapping context on every possess with `bIgnoreAllPressedKeysUntilRelease=True`, so the held stick was ignored until fully released.
@@ -708,6 +735,74 @@ List each system here: what it does, where it lives, what it talks to.
   - **Before the fix:** a red AI presser tackled about twice a second, and you got the ball straight back. Both are fixed by the 0.2 chance, the 1.0 s cooldown and direct possession.
   - **Dribble regression:** every phase is the same as the baseline (lost=2 by the end of the test, near-miss collected, jog 442, sprint 754, 0 errors). Then lost=3 and 4 *after* DONE, because red pressed and tackled the idle player. That's expected now.
 - `shortcut:` no attributes (tackling / strength / dribbling), no tackle angle or "from behind" penalty, no fouls, no slide tackle, and no tackle-specific animation beyond the existing `TackleCount` trigger. A missed tackle has no stumble or penalty beyond the cooldown. Uses `RandomFloat`, so it must run server-only for multiplayer.
+- **Superseded in part (2026-12-15):** attributes, loose-ball tackles, a slide tackle and stumbles now exist. See "Physical contact" below.
+
+### Physical contact: shoulder challenges, strength duels, slide tackle, stumbles (2026-12-15)
+- **Already in place before this:** capsules block each other (pawn–pawn collision) and the ball, so passes get blocked and deflected. Standing tackles (B), jockeying (L2) and AI tackles were built. `ShieldedChance` gives the body-between-ball-and-tackler reduction. AI players step in to collect loose balls (interceptions).
+- **Strength duel:** two new functions on `BP_FootballPlayer`.
+  - `PhysPower()` = 0.6 × `AttrStrength` + 0.4 × `AttrBalance` + `PhysMomentumWeight` (15) × CurrentSpeed / SprintSpeed. So a sprinting player hits harder than a standing one.
+  - `DuelFactor(Other)` = clamp(1 + `DuelGain` (2) × (my power − their power) / 100, 0.4, 1.6). With equal players it's 1.0; 10 points stronger gives 1.2.
+- **Shoulder challenge (new, automatic):** `UpdateShoulder`, called every tick at the end of `UpdateDesiredMovement`.
+  - It runs for a player without the ball who is within `ShoulderRange` (95 cm, centre to centre; capsules touch at 70) of an opponent carrying the ball. `TackleReadyTime` must have passed, and he must not be sliding.
+  - One contest every `ShoulderInterval` (0.7 s; it reuses `TackleReadyTime`, so a contest also delays the next tackle). The carrier loses with chance `ShieldedChance(ShoulderLoseBase 0.22 × DuelFactor)`, so it's lower when the carrier shields with his back to you.
+  - **The carrier loses:** `SetPossession(false, true)`; the ball just keeps rolling, so it's a genuinely loose ball. The carrier stumbles and the challenger slows.
+  - **The challenger loses:** the challenger stumbles and the carrier slows.
+  - **`ApplyContact(bStumble)`:** CurrentSpeed × `ContactSlow` (0.8). With bStumble, `StumbleUntil` = now + `StumbleTime` (0.5 s), and while that's active `UpdateShoulder` caps TargetSpeed at `StumbleSpeed` (150).
+  - `ShoulderMinSpeed` is 0: a defender standing in the dribbler's path also contests. At 150 (moving challengers only), no contest happened in 45 s of play, because AI pressers stand still in front of the ball.
+- **Standing tackle (`RequestTackle`):** the chance is now × `DuelFactor(carrier)`.
+  - On a win, with `CleanWinShare` (0.6) the tackler takes the ball as before (`TackleResult` 1).
+  - Otherwise it's a **loose ball** (`TackleResult` 3): nobody owns it, it's poked along the tackler's facing at `LoosePokeSpeed` (450), and the carrier stumbles. This answers "avoid excessive automatic ball-winning".
+- **Slide tackle (X / K without the ball while an opponent has it):** the code (`RequestSlide`/`UpdateSlide`/`SlideContact`/`SlideKnock`) already existed but was never called and all its tunings were 0.
+  - It's now wired up: `KickButtonPressed` sends "LongBall" to `RequestSlide` under the same condition B uses for tackling. `UpdateSlide` runs every tick after `UpdateShoulder`.
+  - Tunings (`Tackle|Slide`, instance-editable): MinSpeed 400, SpeedBoost 1.15, TimeMin/Max 0.45/0.7, GetUp 0.6, ReachFwd 90, ReachRadius 75, WinChance 0.75, KnockSpeed 700.
+  - A win is now `ShieldedChance(SlideWinChance × DuelFactor)`, and the carrier stumbles. A miss leaves the slider out of play for slide time + get-up (about 1.1–1.3 s).
+- **Pressure fix:** `BPC_BallControl.UpdatePressure` counted *every* pawn, teammates included, as "nearest opponent". It now uses only `BP_FootballPlayer` actors on the other team (`SameTeam`). In Practice there are no opponents, so pressure never tightens touches there.
+- **Tuning:** all in `Physical|Tuning` on the player, instance-editable, and set on the defaults and all 19 placed players. State: `StumbleUntil`, `ShoulderResult` (1 = I won it, 2 = I lost; instance-editable for tests). `TackleResult` is now instance-editable too, for tests.
+- **DSL gotcha (cost a test run):** `(CallFunction|Fn x)` on a function of the *same* Blueprint wires a positional `x` into **self**, not the first parameter. Calls to `SameTeam`/`DuelFactor` were silently running on the other player with `Other` = None. They were fixed by relinking the pins. Use `(CallFunction|Fn :self target :Param x)` and check pin links afterwards.
+- **Verified in PIE (live match, the human driven by `Dev/BP_TackleTestDriver`, which now has `MoveX`/`MoveY` and `bSlide`):**
+  - The human jogged through the red team for 50 s:
+    - One shoulder contest, which the red defender lost (`SH2`, he stumbled).
+    - One AI tackle ended as a loose ball (`TK3`).
+    - No Blueprint errors.
+    - The human still dribbled the length of the pitch more than once: contests are deliberately rare.
+  - **Slide tackle:** red set to `bReturnPass` false (holds the ball); the human was placed 2 m from the ball; the rig turned him to the ball and pressed X.
+    - In the trial where the slide started, it won: `TackleResult` 1, the carrier lost the ball and got `StumbleUntil`.
+    - In the other trial the slide didn't start (most likely still on tackle cooldown). So that's one success, not a rate.
+- **Not verified:**
+  - win/loss rates and the strength A/B (90 vs 50 strength). The formula is above, but there's no measured sample.
+  - pad feel.
+  - slide direction from the real stick (the test turned the actor instead).
+  - whether the dribble regression baseline still holds.
+- `shortcut:` there's **no slide animation** (the player glides upright; `SlideAlpha` is computed but nothing reads it). There are also no fouls, no tackle "from behind" penalty, no physical knock-down, and AI players never slide or shoulder on purpose: the contest is automatic when close. Uses `RandomFloat`, so it must run server-only for multiplayer.
+
+### Strafe dribble: hold L2 (Q) with the ball (2026-12-15)
+- **What it does:** hold L2 with the ball and the player locks the direction he's facing. The stick then moves him in any direction (sideways, backwards, diagonally) while his body keeps facing the same way and the ball stays at his feet in front of him. Let go and normal dribbling resumes; he turns back to face where he's running.
+- **`BP_FootballPlayer.UpdateStrafeDribble`** (every tick, last in `UpdateDesiredMovement`, after `UpdateSlide`):
+  - `bStrafeDribble` = `Kicking.bLiftHeld` AND has the ball.
+  - On the first frame it's on, it stores the actor yaw in `StrafeYaw`.
+  - While it's on, TargetSpeed is capped at `StrafeDribbleSpeed` (330), or `StrafeDribbleBackSpeed` (230) when the stick points more than about 107° away from the facing (cos < −0.3).
+- **`ApplyMovement`:** the strafe blend now runs for `bStrafeHeld OR bJockey OR bStrafeDribble`, the same body lock the jockey uses.
+  - The function was rewritten through the DSL, with the same logic plus the extra condition.
+- **`BPC_BallControl.UpdatePossession`:** while the player has `bStrafeDribble`, it calls the new **`StrafeHold`** *instead of* `ApplyAssist`/`ApplyLeash`/`TryDribbleTouch`.
+  - **`StrafeHold`:** it steers the ball's velocity towards player velocity + (target − ball) × `StrafeHoldGain` (8/s). The target is player + **actor forward** × `StrafeBallDist` (40 cm).
+  - The correction is capped at `StrafeHoldMaxAccel` (3000 cm/s²; the leash is 3500), × Lerp(0.7, 1.15, Dribbling/100). So low-dribbling players lose the ball more easily on sharp direction changes, and it isn't a perfect magnet. Tackles, shoulder challenges and `LoseDistance` still apply.
+  - Every `StrafeTouchInterval` (0.3 s) while moving it fires `OnBallTouched("Dribble")`, which drives the foot animation, and records the touch on the ball.
+  - **Gotcha:** `BallControl.FacingDir` is the *movement* direction, not the body. The first version used it, and the ball sat 47 cm beside the player when going sideways and behind him when going backwards. `StrafeHold` uses `GetActorForwardVector` instead.
+- **Tuning:** `Movement|StrafeDribble` on the player and `Ball Control|Strafe` on the component, all instance-editable. Set on the defaults, the `BallControl` template and all 19 placed players. A multi-key `set_properties` only applied the first key on the component instances, so the values were set one key at a time.
+- **Verified in PIE** (Practice; `Dev/BP_TackleTestDriver` now has `bLiftHold`, which sets `bLiftHeld` every tick while the rig is placed, plus `MoveX`/`MoveY`). Facing yaw stayed **0** throughout, and the ball was never lost:
+
+  | Phase (2 s each) | Speed | Ball in front | Ball to the side |
+  |---|---|---|---|
+  | Hold still | 0 | 40 cm | 0 |
+  | Sideways | 330 | 40–42 cm | ≤ 8 cm |
+  | Backwards | 230 | 34–37 cm | ≤ 1 cm |
+  | Forwards | 330 | 42–48 cm | 0 |
+  | Other side | 330 | 40–42 cm | ≤ 8 cm |
+  | Diagonally back | 230 | 35–38 cm | ≤ 4 cm |
+
+  - **Release while moving sideways:** he turned to the run direction (yaw 0 → 75), normal dribble touches took over (the ball was briefly 16–22 cm behind during the turn), and he kept the ball.
+- **Not verified:** pad feel; whether the locomotion animation looks right running backwards and sideways (the ABP may play forward-running legs); behaviour under a challenge; low-dribbling players.
+- `shortcut:` L2 is shared with the lift modifier. A pass while strafing is a lifted (LB-style) pass, and a shot while strafing is lofted. Split the input if that feels wrong. AI players never strafe-dribble.
 
 ### RT knock-on (sprint burst) (2026-12-15)
 - **Trigger:** `BP_FootballPlayer.SetSprintHeld`. On the press only (bSprintHeld goes false → true), if the player is user-controlled, has the ball and has no kick charging, it calls `BPC_BallControl.KnockOn`. Holding RT while you collect the ball does not trigger it.
@@ -723,6 +818,15 @@ List each system here: what it does, where it lives, what it talks to.
   - The player reached 8.2 m/s in about 0.6 s.
   - They re-collected the ball 1.9 s later and carried on sprint-dribbling at 7.5 m/s.
 - `shortcut:` auto-receive steers the player to the ball until they collect it, about 2 s, so the stick is ignored meanwhile. There's no stamina cost or cooldown, so it can be spammed. AI players never knock on.
+- **Rework (2026-12-15, user request: keep the ball, slightly smaller knock):** `KnockOn` no longer calls `SetPossession(false)` or `StartAutoReceive`, so **possession is kept** and the stick keeps working.
+  - The knock goes through `ApplyTouch` with **quality 0**, so the quality-scaled control zone (`ApplyLeash`) doesn't pull the ball back. The next normal dribble touch (quality 1) restores the full pull.
+  - It then sets `TouchCooldown` = **`KnockOnTouchLock`** (0.4 s, new, `Ball Control|Tuning`). Without this, a normal dribble touch 0.2 s later caught the ball still within reach and cancelled the knock (seen in testing: only 0.9 m, and barely anything in the second sprint).
+  - `KnockOnGap` 400 → **350**. Set on the defaults, the template and all 19 placed players.
+  - **Verified in PIE** (`BP_DribbleTestDriver`; its sprint phases press RT while holding the ball):
+    - The ball goes out to **1.2–1.3 m** from the body centre (normal sprint carry is about 0.6 m; the old knock reached about 1.85 m) and is touched back under control after about 1 s at full sprint.
+    - **lost=2** (pass + tackle only, the original baseline restored), 0 errors. With a gap of 250 the knock peaked at only about 0.95 m.
+  - Tuning: a bigger knock means a larger `KnockOnGap`, and keep `KnockOnTouchLock` at about 0.4. Don't push the gap much past 450: possession is lost automatically once the ball is more than `LoseDistance` (260 cm) away.
+  - `shortcut:` while the ball is out in front, an opponent can still just collect it (it's loose, physically) and nothing stops a defender stepping in. That's intended, but no turnover rule decides it yet beyond the normal tackle.
 
 ### LB + Y lofted through ball (2026-12-15)
 - `BPC_Kicking.ResolveKickType`: Y ("Through") becomes `LoftedThrough` if lift is held **or** LB was pressed within the last 1 s (`LastLBTime` on the controller). It uses the existing `LoftedThrough` row in the K_ tables: 28–38° loft, backspin, 15–45 m.
@@ -1006,6 +1110,39 @@ Applies to short passes (A), long passes (A + lift) and lofted passes (X) that h
   - The first two rows ran with arrival heights 45/120. The values were raised to 70/150 afterwards, because the ball was skimming down to 17 cm just before the line.
   - Dribble regression: lost=2, near-miss collected, jog 442, sprint 754, 0 errors.
 - **Not verified:** pad feel; finesse with a keeper in goal; one-touch finesse; very wide angles; from inside 10 m (less bend, by design); shots from beyond 25 m.
+
+### Ball physics audit + driven pass + goal-frame material (2026-12-15)
+- **Audit against the "independent ball" spec. Already real and unchanged:**
+  - `BP_Football` is a free rigid body: 0.43 kg, hollow-sphere inertia (×1.67), linear damping 0, angular damping 0.1, **CCD on**, and `PM_Football` (friction 0.6, restitution 0.75, both Min combine).
+  - Every tick it adds quadratic air drag (`AirDragK` 0.00013/cm, which matches a real ball), constant rolling resistance on the ground (see Ball ground friction below), and Magnus curl in the air.
+  - Kicks only set a velocity and spin (`KickBall`). The only direct moves are `ResetBall` for restarts. Collisions with players, posts and nets are real physics (deflections, rebounds).
+  - The kick types differ through the `K_*` tables (speed via distance or arrival speed, loft, top- or backspin, curl, error).
+  - Magnetism: the player-side assists only bend the *player* (`UpdateAttraction`). The ball is pulled only while dribbling with possession (`ApplyLeash`), which is now scaled by touch quality (see Close control).
+- **New: Driven pass (RB + A, `DrivenPass`):** a flat, hard ground pass.
+  - `ResolveKickType`: Pass + `bFinesseHeld` (RB) → `DrivenPass`. Lift (LB) still wins and gives `LongPass`.
+  - New row in every `K_*` map: MinDist 14, MaxDist 40, Loft 0–1, ArriveSpeed **15 m/s**, BaseError 2.0, PowerError 0.5, AttributeKey LowPass, AnimTag `Kick_DrivenPass`.
+    - It's on the `BPC_Kicking` defaults, the `Kicking` template and all 19 placed players. The `K_*` maps were made instance-editable to allow this. A missing row means a zero-speed kick, so **any new kick type must be added to all 21**.
+    - `ABP_FootballPlayer` got `Kick_DrivenPass` in `A_Timing`/`A_Thigh`/`A_Knee`/`A_Body`/`A_Arms`: a short-pass swing with a bigger backswing.
+  - `AssistPass`: `bDistPacedPass = not (PassType == "DrivenPass")`, so a targeted driven pass keeps its `K_ArriveSpeed` instead of arriving softly.
+  - `PrepPassAccuracy` and `HandOffPass` now include `DrivenPass`: the locked-pass error scale applies, and the receiver auto-runs to the ball.
+  - **Verified in PIE** (kick queue on the human at kick-off, power 0.15):
+
+    | Pass | Receiver distance | Launch | Arrival | Result |
+    |---|---|---|---|---|
+    | Driven, targeted | 10.7 m | 18.5 m/s | about 16 m/s | received; the first touch took it to 5.5 m/s |
+    | Driven, no target | 17.9 m | 21.3 m/s | — | — |
+    | Short, targeted | 10.8 m | 14.8 m/s | soft (distance-paced) | received |
+
+    - Whether a teammate is in the aim cone at kick-off varies between runs.
+    - Because of the quality-scaled control zone, driven passes are harder to control on the first touch.
+- **New: goal-frame material `/Game/Football/Physics/PM_GoalFrame`** (a copy of `PM_Net`: friction 0.1, restitution 0.7, Min combine), on `PostLeft`/`PostRight`/`Crossbar`.
+  - It's set on the `BP_Goal` template, and `BP_Goal` BeginPlay applies it at runtime with `SetPhysicalMaterialOverride`, because the two placed goals wouldn't take a `BodyInstance` override from the editor tools.
+  - **Why:** a 30 m/s flat shot (launched with full rolling topspin, about 270 rad/s) hit the post, and friction 0.6 turned the spin into lift: it bounced **up** at 14 m/s and only 8 m/s back, climbing to about 10 m.
+  - **After the fix:** 18.5 m/s back and 4.4 m/s up (about 70% of the incoming speed). No tunnelling at 30 m/s (CCD).
+  - The rebound still climbs to about 5 m over about 15 m, because the retained topspin acts as backspin once the ball reverses (Magnus).
+  - `shortcut:` ground-driven kicks (loft ≤ `GroundKickMaxLoft` 3°) are launched with full rolling spin (v/r), so the ground-pass speed solver stays calibrated. Real hard drives skid with less spin. If post or player rebounds float too much, cap that spin in `KickBall` and re-calibrate passes with `Dev/BP_RollTestDriver`.
+  - Test method: `BP_BallTestRig` at (−4150, 372) with yaw 180, its first auto `TestKick` temporarily at 30 m/s, and Practice mode. Restored afterwards (10 m/s, (−5000, −1500), auto off).
+- **Not verified:** crossbar hits, shots deflecting off players, driven passes over 20 m, and feel on a pad.
 
 ### Ball ground friction (2026-12-05)
 - **Three values must stay in step:**
