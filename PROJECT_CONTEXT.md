@@ -775,6 +775,34 @@ List each system here: what it does, where it lives, what it talks to.
   - whether the dribble regression baseline still holds.
 - `shortcut:` there's **no slide animation** (the player glides upright; `SlideAlpha` is computed but nothing reads it). There are also no fouls, no tackle "from behind" penalty, no physical knock-down, and AI players never slide or shoulder on purpose: the contest is automatic when close. Uses `RandomFloat`, so it must run server-only for multiplayer.
 
+### Heavier turning and momentum (2026-12-15, user: "turning on a sixpence")
+- **Tuning changes** (`Movement|Tuning`; set on the defaults and all 19 placed players; AI and human players share them):
+
+  | Setting | Old | New |
+  |---|---|---|
+  | `TurnRateSlow` | 720 | **450** |
+  | `TurnRateSprint` | 180 | **140** |
+  | `Acceleration` | 650 | **520** |
+  | `SprintAcceleration` | 380 | **320** |
+  | `Deceleration` | 1200 | **900** |
+  | `SharpTurnDeceleration` | 1800 | **1300** |
+
+- **New: `UpdateTurnSlowdown`** (every tick, last in `UpdateDesiredMovement`). With stick input and not strafe-dribbling: TargetSpeed × (1 − `TurnSlowdown` (0.3) × clamp(|desired − current move yaw| / 90°, 0, 1)). A cut sheds speed while the body comes round, and it builds back up once aligned. Sharp turns (more than 120° at jog) still use the existing `SharpTurnSpeedFactor` plant.
+  - **DSL gotcha:** `Clamp(Float)` was written with Max = 0 although the code said 1.0, which would have frozen everyone with stick input. It was fixed with `set_pin_value`, and the other functions written today were checked for dropped literals (none).
+- **Measured in PIE** (Practice, jogging with the ball, `Dev/BP_TackleTestDriver` stick):
+
+  | | Before | After |
+  |---|---|---|
+  | 180° reversal: facing time / overshoot | 0.36 s / 47 cm | **0.50 s / 66 cm** (speed dips to 0.8 m/s) |
+  | 90° cut: facing time / lowest speed | 0.21 s / 4.4 m/s (no loss) | **0.24 s / 3.5 m/s** |
+  | 90° turn from standing | 0.17 s | 0.19 s |
+  | Stop from jog | — | 0.51 s, 1.05 m |
+  | Standing to 4 m/s | — | 0.8 s |
+
+  The ball was kept in every phase.
+- **Not measured:** sprint turns, the dribble regression baseline (expect jog/sprint distances and the RT knock-on re-collect time to shift slightly), gamepad feel, and AI positioning (slower turns may make pressers overrun).
+- Tuning: for heavier, raise `TurnSlowdown` (0.4–0.5) or lower `TurnRateSlow`; for snappier, the reverse. `Deceleration` controls how far you slide to a stop.
+
 ### Strafe dribble: hold L2 (Q) with the ball (2026-12-15)
 - **What it does:** hold L2 with the ball and the player locks the direction he's facing. The stick then moves him in any direction (sideways, backwards, diagonally) while his body keeps facing the same way and the ball stays at his feet in front of him. Let go and normal dribbling resumes; he turns back to face where he's running.
 - **`BP_FootballPlayer.UpdateStrafeDribble`** (every tick, last in `UpdateDesiredMovement`, after `UpdateSlide`):
