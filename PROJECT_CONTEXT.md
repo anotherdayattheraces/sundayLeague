@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-14 (two-tier stands; corner floodlights; moist grass pitch material; AI attacking: carry, pass into space, shoot; pass power picks receiver; tackling; team tactics; red rival 4-4-2)_
+_Last updated: 2026-12-15 (permanent 4-4-2 roles + role tactics; menu from Play; main menu modes)_
 
 ---
 
@@ -174,7 +174,7 @@ List each system here: what it does, where it lives, what it talks to.
     - **Not verified:** keyboard and real controller (scripted input only), and goalkeeper (none exists yet).
     - (Original:) The stick's angle from the goal centre, divided by `ShotAimRange` (45°) and clamped to ±1, set a point across the goal: centre ± `ShotAimHalfWidth` (320 cm, so about 46 cm inside each post).
     - The shot is aimed at that point; for chips, the distance is set to it as well. Accuracy error (base, power, body angle, one-touch) is still added on top, so shots can still miss, just never wildly.
-    - Height still comes from power through the existing loft lerp: a short press is low, full power is about 9°.
+    - **Shot height (rewritten 2026-12-15): `BPC_Kicking.ShapeFinesse` now picks the loft for every shot type (`K_UseDistance`=0: Shot, PowerShot, FinesseShot).** Power sets a target height at the goal line: `h = Lerp(FinesseArriveLow 60, FinesseArriveHigh 320, sqrt((power-0.15)/0.85))` cm, so tap ≈ 0.6 m, ~0.4 s hold ≈ 2.0 m (top corner), ~0.55 ≈ 2.3 m, full ≈ 3.2 m (over the bar). Loft is solved with drag + topspin dip: `tan = (h-11 + G/(2kv²)·((e^(2kd)-1)/(2k) - d)) / d`, G = 980 + MagnusK·TopSpin·v. Random vertical error on shots is scaled ×0.35 so power reliably picks height. `K_MinLoft/K_MaxLoft` no longer matter for shots except as the error baseline. **Verified in PIE** (`Dev/BP_ShotHeightTestDriver`, 16 m out, aim left corner): power 0.2 → 1.29 m at the line, 0.55 → 2.33 m, 1.0 → 3.25 m. Finesse curl: `K_Curl[FinesseShot]` 240→320, `FinesseCurlPowerLoss` 0.45→0.3, `BP_Football.MaxMagnusAccel` 1500→2200; a 0.5 finesse starts near the goal centre and bends ~2.7 m into the corner. Not yet playtested on a pad. Copied to all 19 level players.
   - **Passes** (`K_UseDistance` = 1, except ChipShot): any other `BP_FootballPlayer` within `PassLockAngle` (30°) of the aim, more than 1.5 m away and within that pass's `K_MaxDist`, becomes the target. The closest by angle wins. Direction and distance are set to that player, so power no longer changes the length of a locked pass. **Superseded 2026-12-05 by pass assistance (below): the direction is now only partly bent towards the target, not snapped.**
   - `shortcut:` no teams yet. It locks onto the nearest-angle goal (either end) and onto *any* other player; switch to "attacking goal / own team only" once teams exist.
   - **Verified in PIE.** The player was teleported 15.5 m from the +X goal and the shot was triggered through the real kick queue; all four scored.
@@ -422,7 +422,7 @@ List each system here: what it does, where it lives, what it talks to.
     - Stick 45° off with nobody in the cone → fallback to the closest (9.6 m), received.
     - Long, 3° off a 51 m player → the in-cone 22 m player, received.
     - Lofted, 0° at 34 m → that player, received.
-    - Through ball: leads 17.6° ahead and was **not** collected; that's existing through-ball behaviour, since AI don't auto-run onto through balls.
+    - Through ball: leads 17.6° ahead and was **not** collected (fixed 2026-12-15: through balls now start auto-receive).
     - Dribble regression unchanged: lost=2, jog 442, sprint 754, 0 errors.
   - **Not verified:** gamepad feel. Whether 20° and "closest wins" feel right: narrow `PassConeAngle` if passes go to a nearer player you weren't aiming at.
   - `shortcut:` a non-target AI teammate standing on the pass line can still collect the ball (physical `TryReceive`). Selection already prefers the nearer in-line player, so this is rare.
@@ -526,6 +526,16 @@ List each system here: what it does, where it lives, what it talks to.
   - Specular is 0.35. A wet roughness of 0.32 looked like wet tarmac, and 0.52 turned the pitch gold when looking into the sun.
 - **Tuning:** `BumpStrength` (1) scales the normal detail. The older parameters still work: `GrassColour`, `StripeWidth`, `StripeContrast` and `NoiseAmount`.
 - **Checked:** PIE broadcast camera and a low view into the sun. The cost on low-end GPUs has not been measured. The shader does about 24 hash lookups per pixel over the whole pitch.
+
+- **Individual blades + muddy goalmouths (2026-12-15):** the shader source is in `Saved/DSL/pitch.hlsl` and is loaded into Custom_0.
+  - **Blades:** two staggered layers of tapered blades about 3–4.5 mm wide and 19–26 mm long. They lie along the mowing direction and flip with each stripe, like Premier League ryegrass cut to about 25 mm. Darker thatch shows between them, and each blade has a rounded normal. They only draw where a blade is wider than about a pixel (camera within roughly 3 m), so the broadcast view still uses the noise turf.
+  - **Goalmouth wear:** a worn area centred about 2.2 m out from each goal line and slightly wider than the posts, plus the keeper's track along the line, with ragged stud-churned edges. Inside it:
+    - bare wet loam with lighter sand top-dressing and darker hollows that are glossier when `Wet` is high
+    - a few surviving tufts
+    - a ring of thin yellowed grass where the mowing stripes fade
+    - scuffed, dirtier lines
+  - **New parameters (Grass group):** `GoalmouthWear` (0 = fresh pitch at the start of the season, 1 = worn in midwinter; values above 1 widen the bald area) and `BladeDetail` (0 turns the blades off).
+  - **Checked:** editor captures of the goalmouth from a raised view and at close range. Low-end GPU cost and the PIE broadcast camera have not been checked.
 
 ### Corner floodlights (2026-12-14, `/Game/FootballPitch/Stadium/Floodlights/`)
 - **`BP_Floodlight`** is built from engine shapes:
@@ -698,6 +708,87 @@ List each system here: what it does, where it lives, what it talks to.
   - **Before the fix:** a red AI presser tackled about twice a second, and you got the ball straight back. Both are fixed by the 0.2 chance, the 1.0 s cooldown and direct possession.
   - **Dribble regression:** every phase is the same as the baseline (lost=2 by the end of the test, near-miss collected, jog 442, sprint 754, 0 errors). Then lost=3 and 4 *after* DONE, because red pressed and tackled the idle player. That's expected now.
 - `shortcut:` no attributes (tackling / strength / dribbling), no tackle angle or "from behind" penalty, no fouls, no slide tackle, and no tackle-specific animation beyond the existing `TackleCount` trigger. A missed tackle has no stumble or penalty beyond the cooldown. Uses `RandomFloat`, so it must run server-only for multiplayer.
+
+### RT knock-on (sprint burst) (2026-12-15)
+- **Trigger:** `BP_FootballPlayer.SetSprintHeld`. On the press only (bSprintHeld goes false → true), if the player is user-controlled, has the ball and has no kick charging, it calls `BPC_BallControl.KnockOn`. Holding RT while you collect the ball does not trigger it.
+- **`KnockOn`:**
+  - Releases possession with the normal 0.4 s release lockout. Without the lockout the dribble leash pulled the ball straight back; this was found in testing.
+  - Kicks the ball along the stick direction (`DesiredMoveYaw`) at player speed + √(2·BallRollDecel·`KnockOnGap`). `KnockOnGap` (BallControl|Tuning) is 400. It was 700, but the user found that too big.
+  - Starts auto-receive on the player.
+  - Sets `KnockBurstUntil` = now + `KnockBurstTime` (0.6 s).
+- **Burst:** `UpdateSpeed` multiplies acceleration by `KnockBurstAccelMul` (2.0) while the burst is active. Both tuning values are under Movement|Tuning on the player.
+- **Auto-receive is required.** Without it, a player sprinting at 8.2 m/s caught the slowing ball from behind and it bounced off them instead of being collected.
+- **Verified in PIE** (`Saved/DSL/onetwo/driver_ko.dsl`): jog-dribbling at 4.4 m/s, then RT.
+  - At 700: the ball went up to about 2.6 m ahead and was re-collected 1.9 s later. At 400 (current): about 1.85 m ahead (centre to ball; a normal dribble is about 0.45 m), re-collected 1.25 s after the knock.
+  - The player reached 8.2 m/s in about 0.6 s.
+  - They re-collected the ball 1.9 s later and carried on sprint-dribbling at 7.5 m/s.
+- `shortcut:` auto-receive steers the player to the ball until they collect it, about 2 s, so the stick is ignored meanwhile. There's no stamina cost or cooldown, so it can be spammed. AI players never knock on.
+
+### LB + Y lofted through ball (2026-12-15)
+- `BPC_Kicking.ResolveKickType`: Y ("Through") becomes `LoftedThrough` if lift is held **or** LB was pressed within the last 1 s (`LastLBTime` on the controller). It uses the existing `LoftedThrough` row in the K_ tables: 28–38° loft, backspin, 15–45 m.
+- `AssistPass`: `bThroughPass` is now true for `LoftedThrough` too, so it aims at `ThroughAnchorLoc`, the space ahead of the runner. `HandOffPass` gives `LoftedThrough` auto-run and the instant switch.
+- `ThroughAnchor` fix, which also affects the plain Y pass: the lead follows the runner's velocity only if they're moving away from the passer (dot > 0.3). Otherwise it leads straight away from the passer. Before this, a runner jogging back towards the ball got the pass dropped behind them.
+- **Verified in PIE** (`BP_OneTouchTestDriver` + `Saved/DSL/onetwo/driver_lt.dsl`, which presses the real Y button through `KickButtonPressed`/`Released`):
+  - LB, then Y pressed for 0.25 s: the kick type was `LoftedThrough` and control switched to `Blue_RM` immediately.
+  - The ball peaked at 3.0 m and travelled about 18 m upfield.
+  - The receiver auto-ran onto it and collected it 1.5 s after the kick.
+- `shortcut:` same 1 s LB window as the one-two. LB + Y does not start a passer run.
+
+### LB + A one-two (2026-12-15)
+- **No switch with the ball:** LB, D-pad left and Tab now call `BP_FootballPlayerController.OnSwitchPressed`. It records `LastLBTime` (`Switch|State`, CDO −100) and only calls `SwitchToNearestToBall` if the controlled player doesn't have the ball.
+- **Trigger:** in `BPC_Kicking.HandOffPass`, a `ShortPass` by a player-controlled passer within 1 s of the last LB press calls `BPC_PlayerAI.StartOneTwo` on the passer. The pass itself, the receiver's auto-run and the auto-switch to the receiver are all unchanged.
+- **Run:** `StartOneTwo` sets `OneTwoUntil` = now + `OneTwoRunTime` (2.5 s) and `OneTwoTarget` = current position + `OneTwoRunDist` (20 m) towards the attacking goal (team 0 = +X), clamped 3 m inside the goal line. The PlayerAI `EventTick` then runs `SetSprintHeld(true)` + `MoveTo(target)` instead of `ThinkAI`.
+- **The run ends** (`OneTwoUntil` = 0, sprint released) when time runs out, when the runner gets the ball, or when the user takes control of the runner. The control check ignores the first 0.3 s, because the passer is still user-controlled for one frame before the auto-switch. Without that grace period the run cancelled itself immediately; this was found in testing.
+- **Verified in PIE** with `BP_OneTouchTestDriver` (rig DSL in `Saved/DSL/onetwo/`). The human had the ball at (−25, 25) m and `OnSwitchPressed` was called:
+  - No switch happened.
+  - An A pass then switched control to `Blue_RM`.
+  - The passer sprinted at 8.2 m/s for 2.5 s, 15.2 m upfield.
+  - **Control run without LB:** the same passer covered 12.7 m, slowing to a stop (normal formation movement), and `OneTwoUntil` stayed 0.
+- `shortcut:` "pressed together" means LB within 1 s before the kick fires. An LB press used to switch player off the ball, followed by a quick pass within 1 s, will also trigger a run. The run is straight upfield; it doesn't curve into space or avoid offside.
+- `shortcut:` the return pass isn't automatic. Play it yourself (A, or Y for a through ball) to the runner.
+
+### Through ball (Y): A-pass pace, auto-run, instant switch (2026-12-15)
+- **Pace:** in `BPC_Kicking.AssistPass`, through balls now use the same distance-based pace as the A pass (`bDistPacedPass` is always true when a target is locked). Their length is the distance to the lead point, which is the runner's position plus velocity × min(dist/`PassBallSpeed`, `PassLeadTime`). The old version used max(lead point, power-bar distance) and a 3 m/s arrival speed (`K_ArriveSpeed`), so balls were slow and overhit. The power bar now only picks the target, as for A.
+- **Auto-run:** `HandOffPass` now also calls `StartAutoReceive` on the target for `ThroughBall`. Auto-receive overrides the stick in `BP_FootballPlayer.UpdateTargetSpeed` (it already did for A passes), so the receiver runs to the ball's meeting point even after control switches to them and whatever the stick says. It ends when they take the ball (or after the 4 s timeout, or if the ball gets past them).
+- **Switch:** unchanged. `CheckAutoSwitch` already switched to `LockTarget` on the kick frame. Through balls only felt slow because the receiver didn't run.
+- **Verified in PIE** with `BP_OneTouchTestDriver` (rig rewritten for this test; DSL in `Saved/DSL/through/`). The human had the ball, the stick was forward, and Y was pressed at power 0.5:
+  - The ball launched at 13.5 m/s.
+  - Control was on the receiver (`Blue_RB`, 7.4 m) by the next sample.
+  - With the stick held backwards, the receiver ran forward onto the ball and took it in 0.5 s, then followed the stick.
+- Not checked: a long through ball to a sprinting forward (the receiver was nearly static), and whether arrival pace is too hot for 30 m+ balls.
+- **Update, same day: played into space ahead of the runner.**
+  - New function `BPC_Kicking.ThroughAnchor` (impure, writes `ThroughAnchorLoc`). It returns the target's position + `ThroughLeadDist` (450 cm, `Kicking|Tuning`) along the target's run direction. If the target is moving slower than 1.5 m/s, it uses the passer→target direction instead.
+  - `AssistPass` calls it in the "Is Valid" branch and uses `ThroughAnchorLoc` in place of the target's position. The existing velocity lead is still added on top.
+  - New flag `bThroughPass` (`Kicking|State`, set at the start of `AssistPass`).
+  - `ComputeLaunchSpeed` uses `ThroughArriveSpeed` (6 m/s, `Kicking|Tuning`) for through balls instead of the A-pass near/far arrival speed. At 12 m/s the ball ran away from the runner.
+  - Both new tunings are set on the CDO, the `Kicking_GEN_VARIABLE` template and placed players `C_0`–`C_18`. New variables arrived as 0 on the placed players, so check that whenever adding tunings.
+  - **Verified in PIE:** a through ball to the right-back (7.6 m away, standing still) launched at 7 m/s. The receiver auto-ran onto it, reaching 4.9 m/s, and collected it in stride after 0.8 s.
+  - **Tried 8 m/s arrival:** the ball (10 m/s launch) outran the receiver and wasn't collected, so it's back to 6.
+  - `shortcut:` the run direction for a standing receiver is "away from the passer", not "towards goal". Switch to the attacking direction if sideways through balls feel wrong.
+
+### One-touch passing aims with the stick (2026-12-15)
+- **Bug:** while a pass is coming in, auto-receive turns the player's movement direction (DesiredMoveYaw) toward the ball. The kick aim (BPC_Kicking `UpdateKickAim` and `QueueKick`) read that same direction, so first-time passes went straight back to the passer.
+- **Fix:** `BP_FootballPlayer.UpdateDesiredMovement` now saves the raw stick as `StickYaw` and `bStickInput` *before* auto-receive changes it. `UpdateKickAim` and `QueueKick` aim using those, falling back to the old behaviour if the stick is centred. In `TryExecuteQueued`, a queued kick now lasts 4 s while a pass is incoming (`bAutoReceive`) instead of 1.2 s, so you can press pass early.
+- **Verified in PIE** with `/Game/Football/Dev/BP_OneTouchTestDriver` (shortcut: a dev rig only; place it in the level and set `bFire` in PIE). The ball came in from 149°, the stick was held at 90°, and ShortPass was pressed early. The human kicked first time (KickCount 1, aim 90) and the ball left at 97° (lock-on to the teammate that way) at 17 m/s.
+- Not checked: lofted/through balls and shots as one-touch, and two-player pad feel.
+
+### Jockey / containing stance: hold L2 (Q) without the ball (2026-12-15)
+- **Input:** no new mapping. L2 / Q is `IA_KickLift`, which already sets `BPC_Kicking.bLiftHeld`. The jockey reads that, so with the ball L2 is still the lift modifier.
+- **`BP_FootballPlayer.UpdateJockey`:** called at the end of `UpdateDesiredMovement`, every tick.
+  - **When it applies:** L2 held, you don't have the ball, and an **opponent** has it. Then `bJockey` is true, and:
+    - `StrafeYaw` is set to face the ball every frame. `ApplyMovement` now runs the strafe blend for `bStrafeHeld OR bJockey`, so the body faces the ball while you move in any stick direction (crabbing).
+    - `TargetSpeed` is capped at `JockeySpeed` (300; jog is 480). Sprint is ignored.
+    - **Automatic poke:** with the ball inside `JockeyPokeRange` (130 cm), it calls `RequestTackle` at a random rate of `JockeyPokeRate` (0.5 per second), still subject to the normal cooldown and front cone.
+- **`RequestTackle` win chance** is now `Lerp(normal chance, 1, JockeyWinBonus if bJockey else 0)`, with JockeyWinBonus 0.35. A tackle at 60 cm goes from 0.85 to 0.90, and at 170 cm from 0.35 to 0.58. This applies to auto-pokes and to B pressed while jockeying. AI never jockeys, so its odds are unchanged.
+- **Tuning:** the `Tackle|Jockey` variables (JockeySpeed, JockeyWinBonus, JockeyPokeRange, JockeyPokeRate) are instance-editable.
+- **Verified in PIE** (red AI carrier given the ball by the test driver; L2 and stick simulated by script):
+  - Jockey turns on while red has the ball.
+  - Moving sideways (move yaw 90): speed held at 300, body turned toward the ball (blend 0.87 and rising).
+  - Release or possession change: back to 480 and normal facing.
+  - Next to the carrier: an auto-poke fired and won (`TackleCount` 1, `TackleResult` 1, human has the ball).
+  - The poke test needed the carrier's `MaxPassDist` set to 1 for that run, because red AI passes as soon as a defender is within 3 m.
+- **Not verified:** feel with a real pad, whether the animation blend space looks right walking sideways or backwards, and the balance against AI over a full match.
+- `shortcut:` if you win the ball while still holding L2, your next pass is a lifted one, because the modifier is shared. Clear `bLiftHeld` on gaining possession if that feels wrong. Also, there's no "attacker skill beats jockey" rule yet (attributes).
 - **Known AI quirk** (from before tackling, now more visible): red AI on the ball passes straight to the nearest teammate, who passes it straight back, so the ball can ping-pong between two red players for a long time. Blue's presser only chases a loose ball when it moves slower than 500 cm/s. The fix is better on-ball AI (dribble/carry, pass choice): next phase.
 
 ### Pass power picks the receiver: tap = nearest, hold = furthest (2026-12-14)
@@ -937,6 +1028,64 @@ Applies to short passes (A), long passes (A + lift) and lofted passes (X) that h
   - The dribble regression kept the ball in every dribbling phase, with `lost=2`.
   - 0 errors.
 - **The placed teammate (`BP_FootballPlayer_C_0` in `L_FootballPitch_1`) had kept old values** for Kicking and BallControl. Changes to the Blueprint's component settings don't reach him; only the player spawned at game start gets them. The values were copied onto him, and the `Attract*` and `ShotAimRange` settings were made instance-editable so they could be set. **After any tuning change, check him too.**
+
+### Main menu and game modes (2026-12-15)
+- **`/Game/Football/Maps/L_MainMenu`** is now the game's start-up map (`GameDefaultMap` in `Config/DefaultEngine.ini`). Its World Settings use **`/Game/Football/UI/BP_MenuGameMode`** (no pawn, `HUDClass` = `BP_MainMenuHUD`).
+- **`/Game/Football/UI/BP_MainMenuHUD`** draws the menu with HUD canvas calls in `ReceiveDrawHUD`: "MAIN MENU", **XI v. XI Demo** and **Shooting Practice**. Stick/D-pad/arrows/W-S move the highlight (`Selected`); A, Enter, Space or a mouse click starts. It calls `OpenLevel("L_FootballPitch_1", Options = "Match" or "Practice")`. Text uses `RobotoDistanceField` scaled by screen height (sharp at any resolution).
+  - **2026-12-15:** the title now reads **"The Sunday League v0.1"**. A **"Chopped Edition"** badge (comic explosion, text at 30°) is drawn in the top-right corner by `DrawBadge` (`HUD|DrawTextureSimple`, scaled to 0.36 × screen height ÷ 1080), called right after the background rect. The texture is `/Game/Football/UI/T_ChoppedEdition`, rendered from `SourceArt/UI/T_ChoppedEdition.png` (made with a System.Drawing script, because HUD text can't be rotated). Verified by screenshot in PIE.
+- **Play on the pitch level goes to the menu:** `BP_FootballGameMode` BeginPlay opens `L_MainMenu` unless the URL has `Match`/`Practice`, or `bSkipMenu` / `bPractice` is ticked in its defaults (tick `bSkipMenu` for test rigs that need the pitch directly).
+  - `shortcut:` HUD-drawn menu because the editor tools can't build UMG widget trees. Rebuild it as a UMG widget once menus grow (settings, team select).
+- **Shooting Practice** (`BP_FootballGameMode`):
+  - `bPractice` (`Match|State`) = its class default OR the `Practice` URL option. Tick `bPractice` in the GameMode defaults to test practice straight from PIE on the pitch level.
+  - `SetupPractice` (called once after the 0.2 s start delay) destroys every `BP_FootballPlayer` except you and every `BP_Goalkeeper` with x < 0, leaving the +X keeper.
+  - `Kickoff` puts the ball at x = `PracticeSpotX` (3150 = 21 m from goal, `Match|Tuning`) instead of the centre spot. `RestartFromSpot` calls `Kickoff` in practice, so goal kicks and throw-ins also give you the ball back. Tick resets via `Kickoff` after `RestartDelay` if the ball ends up 25 m behind the spot (keeper punts).
+- **Verified in PIE:** the menu draws (screenshot). Practice (via the `bPractice` default): only you at (3090, 0) with the ball plus the +X keeper; a ball teleported into the goal scored (HomeScore 1) and came back to the spot; a ball at halfway reset too. Normal mode still has 20 outfield + 2 keepers and kicks off at the centre.
+- **Not verified:** pressing the menu buttons (no scripted key presses), so the `OpenLevel` jump and the `Practice` option arriving through the URL are untested. Gamepad navigation is untested.
+
+### Permanent 4-4-2 roles and role-based tactics (2026-12-15)
+- **Roles never change.** `BPC_PlayerAI.AssignRole` runs once (only if `Role` is empty), called by `BP_FootballGameMode.SetupRoles` after the 0.2 s start delay. The role comes from the player's `FormationSpot` in its own attack direction (right = +Y for blue, −Y for red):
+  - **Line:** depth > −10 m is strikers (`RoleLine` 2), < −25 m is defenders (0), otherwise midfield (1).
+  - **Width bands:** < −15 m = LB/LM; −15..0 = LCB/LCM; 0..15 = RCB/RCM; > 15 m = RB/RM. Strikers: y < 0 is LST, otherwise RST.
+  - `RoleSide`: −1 / −0.5 / +0.5 / +1.
+  - **The human's spawned pawn** gets `FormationSpot` (−400, 900) = **RST** and `bHoldFormation` true, so switching away from it now returns it to the shape. `Blue_ST2` is LST.
+  - `shortcut:` the RST spot is hard-coded in `SetupRoles`; move it to data when squads/formations become selectable.
+- **`BPC_PlayerAI.RoleTactics`** runs right after `ComputeTacticalTarget` in `SupportTarget` (every `DecisionInterval`). It sets `Behaviour` (PRESS / COVER / TRACK / HOLD / RECOVER / SUPPORT), `Note` (detail), `HomeSpot`, `bOutOfPos`, and overrides `TacticalTarget`. Source DSL kept in `Saved/DSL/RoleTactics.dsl` (not in git; the asset is the source of truth).
+  - **HomeSpot** = the old shape formula (compactness, push/drop, ball shift) with the same goal-side / defender-cover / striker-lead / box clamps, plus **far-side narrowing** when defending (`FarNarrow` 0.65 when the ball is on the other side and |y| > 8 m). `bOutOfPos` = more than `OutOfPosDist` (10 m) from home.
+  - **PRESS (one per team):** `PressScore(P)` = distance to carrier + 0.7 × distance from P's home to carrier. Only if P's home is within `PressZone` (16 m; defenders `PressZoneDef` 13 m) × `PressTrigger` and P is within `PressRadius`. Strikers only press a carrier level with or ahead of them. `PressTrigger` = 1.3 when the carrier faces his own goal or the ball is > 1.1 m from his feet. A human teammate within `PressHumanDist` (4.5 m) counts as the presser, so no AI doubles up. Replaces the old "nearest player" presser.
+  - **COVER (one):** the teammate (defender/midfielder, not human) nearest the cover point (`CoverDist` 7 m goal-side of the carrier), only if that point is within 15 m of his home (so CBs don't step into midfield).
+  - **TRACK:** an opponent (not the carrier) running at our goal faster than `TrackSpeed` (2.5 m/s) within `TrackZone` (10 m) of my home. A defender owns runners over a midfielder; between equals the nearer home wins.
+  - **RECOVER:** out of position while defending (or a defender while attacking) → target = HomeSpot.
+  - **Urgent behaviours:** PRESS / TRACK / RECOVER skip target easing and sprint when > 3 m away (`SupportTarget`).
+  - **Attacking (SUPPORT notes):**
+    - **Full-backs:** "overlap" when our carrier is on their side (> 6 m wide) and past −15 m, going to carrier + `OverlapLead` 9 m, 4 m from the touchline. The other full-back does "tuck in" (stays at home depth, y × 0.75).
+    - **Central midfielders:** the ball-side one does "step up" (+`CMStep` 5 m), the other does "balance" (−4 m).
+    - **Wingers:** "wide run" (+`WingerRun` 7 m) when the carrier is on their side, or "cut inside" (y × 0.6) when the carrier is wide (> 18 m) on their side.
+    - **Strikers** (carrier past −20 m): the one nearer the ball does "drop deep" (ball + `StrikerDropDist` 6 m); the other does "run in behind" (opponents' deepest outfield player + `RunBehindGap` 2 m, channel y ±13 m, capped at the box-edge limit).
+  - **Tuning** `AI|RoleTuning` (instance-editable; set on the CDO, the template and all 19 placed players): PressZone 1600, PressZoneDef 1300, PressHumanDist 450, OutOfPosDist 1000, CoverDist 700, TrackZone 1000, TrackSpeed 250, FarNarrow 0.65, OverlapLead 900, CMStep 500, StrikerDropDist 600, RunBehindGap 200, WingerRun 700.
+  - **Gotcha:** new component variables on placed players start at 0, not the class default. After adding a tuning variable, set it on all 19 placed `...BP_FootballPlayer_C_N.PlayerAI` (needs instance-editable).
+- **Debug view:** `BP_MatchHUD` (new GameMode `HUDClass`) draws labels above heads. **Backspace / pad View** cycles `DebugLevel`: 1 = role only (default), 2 = role + behaviour + OOP + note, plus `DrawTacticsDebug` lines from each AI to its target and circles at home spots, 0 = off. The human shows "USER".
+
+### Scoreboard + clock (2026-12-15)
+- **`BP_MatchHUD.DrawScoreboard`** is called first in `ReceiveDrawHUD`. It draws a TV-style bar at the top right: a red clock box, a navy bar with "Home", a white score box ("0 - 0", from the GameMode's `HomeScore`/`AwayScore`) and "Away". Everything is scaled to the screen height (designed at 1080p).
+- **Clock:** `GetGameTimeInSeconds × MatchClockScale` (9, so 90 match minutes take 10 real minutes), shown as MM:SS.
+- **Sponsor strip:** every `SponsorEvery` match seconds (300 = 5 match minutes), `SponsorText` slides out from under the bar for `SponsorShowSecs` (6 real seconds) with 0.35 s slide in/out. It's drawn before the bar so it appears from behind it.
+- All four settings are in the `Scoreboard` category on `BP_MatchHUD` (instance-editable).
+- **Verified in PIE** by screenshot (with `SponsorEvery` set to 60 temporarily): clock at 02:21, score 0 - 0, sponsor strip visible under the bar.
+- `shortcut:` the clock is level time, not a real match clock. There's no half-time or full-time, it doesn't pause for goals, and it starts at 00:00 when the level loads. Move it into a GameState match-phase system when halves and stoppages are added. Team names are the fixed words "Home"/"Away".
+- ⚠️ **Licensing:** "Accurist" is a real watch brand. Before a commercial release, get a sponsorship/licence deal or change `SponsorText` to a fictional brand.
+- **Test rig:** `/Game/Football/Dev/BP_TacticsTestDriver` (`shortcut:` test only, not in the level). Set `Carrier`, `SpotX/Y`, `bCarry`, then `bFire`, and it teleports the carrier, gives him the ball (`SetPossession`) and makes him hold it (`bReturnPass` = `bCarry`). Set `AITackleChance` 0 on all PIE AI first. To run tests directly on the pitch, tick `bSkipMenu` on the GameMode (remember to untick it).
+- **Verified in PIE** (blue unless noted; carrier held the ball, tackles off):
+  1. **Left wing, midfield depth (−23, −24 m):** LM PRESS, LB COVER, LCM inside; far side narrowed (RB home y 7.5 m).
+  2. **Left wing deep (−44, −27 m):** LB PRESS, LCB COVER (behind LB), LCM inside, RCB/RB narrow.
+  3. **Right wing deep (−44, +27 m):** RB PRESS, RM COVER, LB narrows to 7 m, LCB/LCM central. Red strikers' runs tracked by RCB and LB. The double tracking first seen (RCB + RCM on the same runner) was fixed by defender ownership.
+  4. **Centre near the box (−42, −5 m):** LCB PRESS, RCB COVER (behind LCB), rest compact.
+  5. **Centre at halfway depth (−15, +3 m):** RCM PRESS, LCM COVER, back four held a flat line at about −36 m, LST stayed up, LB tracked red's RST. The striker pressing from behind and the LCB covering 15 m into midfield were both fixed.
+  6. **Red attacking (red LCM on the ball):** red LST drop deep, RST run in behind to blue's last line, LB overlap, RB tuck in, LM wide run, RCM balance, CBs held.
+  7. **Turnover with full-back upfield:** phases flipped within 2 s; red LB RECOVER to home. Blue RB caught at (24, 24 m): RECOVER, sprinting at 820 to home (−23, 23 m). RCB/LB formed a back three. A sprint bug (old marking lean held him upfield) was fixed by RECOVER → HomeSpot.
+  8. **Human RST dragged to the left-back area:** label stayed RST/USER, LB kept his role and spot, and nobody took over RST.
+  9. **Free play 15 s with tackles on:** red LB overlapped with the ball; blue RM PRESS + RCM COVER; red LM cut inside, LST dropped, RST ran in behind. No Blueprint runtime errors in the log.
+- **Not verified:** gamepad View-button toggle and Backspace (not scriptable); how it *feels* at full speed over a whole match; the human-pressing rule with a real user; performance on a low-end PC (each AI loops all 20 players about 4× per 0.25 s, cheap at this size).
+- `shortcut:` no offside line (runs in behind stop at the last defender + 2 m), no zonal hand-off of runners between lines, no AI pass *timed* to runs, wingers' "cut inside" only applies off the ball, and keepers aren't part of the role system. Pressing still uses the old `AITackleChance` tackles.
 
 ## 6. Technical decisions
 
