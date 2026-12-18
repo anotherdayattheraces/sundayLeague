@@ -612,7 +612,7 @@ List each system here: what it does, where it lives, what it talks to.
   - **Back four** at x≈−3200: `Blue_RB` (y +2200), `Blue_RCB` (+750), `Blue_LCB` (−750), `Blue_LB` (−2200).
   - **Midfield four** at x≈−1600: `Blue_RM` (+2300), `Blue_RCM` (+800), `Blue_LCM` (−800), `Blue_LM` (−2300).
   - **Strikers:** you (the GameMode puts you on the centre spot) and `Blue_ST2` (the old `Teammate_1`, now at −400, −900).
-  - **`Blue_GK`:** a second `BP_Goalkeeper` at x=−5150. `BPC_Goalkeeper.InitKeeper` finds the goal on its own side, so it needs no changes.
+  - **`Blue_GK`:** a second `BP_Goalkeeper` at x=−5150. `BPC_Goalkeeper.InitKeeper` finds the goal on its own side, so it needs no changes. (Superseded 2026-12-18: now `Blue_GK_Player`, see "Keepers are real players".)
 - **Formation AI** (`BPC_PlayerAI`): the new function `SupportTarget` is called just before the support `MoveTo` (ThinkAI `K2Node_CallFunction_54` → `_41`).
   - If `bHoldFormation` is on (instance-editable; on for the 9 placed players, off on the template), the player's location the first time it runs is stored as `FormationSpot`. The player then holds `FormationSpot + ball × (FormationShiftX 0.35, FormationShiftY 0.25)`.
   - Otherwise it does what it did before: the support spot 6 m ahead of you.
@@ -637,7 +637,7 @@ List each system here: what it does, where it lives, what it talks to.
   - **Back four** at x 3200: `Red_RB` (y −2200), `Red_RCB` (−750), `Red_LCB` (+750), `Red_LB` (+2200).
   - **Midfield four** at x 1600: `Red_RM` (−2300), `Red_RCM` (−800), `Red_LCM` (+800), `Red_LM` (+2300).
   - **Strikers** `Red_ST1` / `Red_ST2` at (950, ∓500), outside the centre circle at kick-off.
-  - The existing `BP_Goalkeeper` at +X (`MI_KeeperKit`) keeps red's goal.
+  - The existing `BP_Goalkeeper` at +X (`MI_KeeperKit`) keeps red's goal. (Superseded 2026-12-18: now `Red_GK_Player`.)
 - **`MI_Kit_Red`:** a Material Instance of `M_Kit_Outfield`. Shirt, shorts and socks are (0.55, 0.01, 0.015) and trim is light grey. It reads slightly orange under the sunset light; deepen `ShirtColor` if wanted.
 - **What red does now:** the same `BPC_PlayerAI.ThinkAI` as blue AI.
   - They hold their formation spot, shifted with the ball.
@@ -946,6 +946,96 @@ List each system here: what it does, where it lives, what it talks to.
   - **Test gotcha:** a scripted pass aimed behind a player who is facing forward hits his own capsule and rebounds the other way. Test with targets in front.
 - **Not verified:** gamepad feel, mid-power picks, the power bar's charge speed (how long "a hold" takes, from `K_ChargeTime`), and LongPass (same code path as ShortPass).
 - `shortcut:` the angle weight (2 m at the cone edge) is a hard-coded constant in `AssistPass`. A teammate standing on the line to the far target can still physically collect a ground pass (existing `TryReceive` shortcut); use X for over-the-top passes.
+- **Tap widens the cone (2026-12-18):** a light tap could skip the closest teammate if he was just outside the 20° cone (e.g. 30° off) and pass to someone far away dead ahead. The cone used everywhere in `AssistPass` is now `Lerp(45°, PassConeAngle, alpha)`, where alpha = the same power `p` (tap 0 → 45°, full hold 1 → 20°). AI passers get alpha 1, so their cone stays 20° (unchanged). The angle penalty (2 m × angle/cone) scales with it, so on a tap, distance dominates.
+  - **Verified in PIE** (human at the centre facing +X, teammate A 7 m at 29°, B 19 m at 0°, everyone else moved away): ShortPass power 0.15 → A (score 1.30); power 1.0 → B. 0 runtime errors.
+  - `shortcut:` the 45° tap cone is a literal on the Lerp node in `AssistPass` (a new variable would be 0 on the placed players). Make it a `Kicking|Tuning` variable if it needs tuning often.
+  - **Not verified:** gamepad feel, and whether the ball was received in that test (the aim and the receiving code are unchanged).
+
+### Lofted pass (X) arc varies every pass (2026-12-18)
+- **Where:** `BPC_Kicking.ExecuteKick`. Right after `SetRandC`, a new `SetLoftVary` stores `RandomFloatInRange(0.45, 1)` for `LoftedPass`, and 1 for every other kick type. The loft `Lerp(K_MinLoft, K_MaxLoft, power)` is multiplied by `LoftVary` before it goes into `ComputeLaunchSpeed` and the final loft. So the arc ranges from about 14° (driven) up to the old 32–42°.
+- Because `SolveLoftedSpeed` gets the varied loft, a lower arc gets more pace and still carries to the receiver's distance. The value is rolled once per kick and stored, so the speed solve and the arc always agree.
+- New state var `LoftVary` (`Kicking|State`, debug). It applies to AI lofted passes too. LoftedThrough and the other kick types are unchanged.
+- **Verified in PIE** (scripted LoftedPass at power 0.15, 25 m to a static teammate, 8 passes): lofts 20.3–30.5° at 17.7–20.8 m/s; 6 of 8 controlled, including the 20.3° one. The 2 misses (20.7° and 30.5°) look like test-rig noise, since a near-normal 30.5° pass also missed. 0 runtime errors.
+- **Not verified:** arcs below 20° (none rolled), gamepad feel, and longer passes (40 m+) at low arcs.
+- `shortcut:` the 0.45–1 range is two literals on the RandomFloatInRange node in `ExecuteKick`.
+
+### PES-style shot direction: the stick picks the side of the goal (2026-12-18, supersedes the "stick ray" shot aim for human shooters)
+- **Why:** the old aim followed the stick's line to the goal line. From 20 m the corner is only about 9° off the goal direction, so pushing up or down (left or right of goal on the side-on camera) sent the shot into space. In PES 2021 the stick only chooses where in the goal the shot goes.
+- **Where:** `BPC_Kicking.ResolvePassAim`, the shot branch (Shot, PowerShot, FinesseShot, ChipShot). Only for **player-controlled** shooters (`IsPlayerControlled`); AI shooters keep the old ray logic, so their far-post aim is unchanged.
+  - **Goal:** always the goal your team attacks (team 0 → +X, team 1 → −X, via `TeamId` and the goal's x sign). Aiming backwards or sideways still shoots at that goal.
+  - **Side:** `a` = stick yaw minus the yaw to the goal centre (−180…180). Offset along the goal line = `clamp(a / 40°, −1, 1) × ShotAimHalfWidth` (320 cm), with the sign matched to the goal's right vector. A stick 40° or more to one side (including straight up or down on the pad) = that corner; a small tilt = part-way; a neutral stick = the centre.
+  - "Stick held" = `bStickInput` on the player, or `bQueuedAim` (the stick at release).
+- Height is still the power bar (unchanged), and every accuracy error still applies, so corners can still be missed.
+- **Verified in PIE** (Practice, shooter 21 m out, scripted queued aim, Shot at power 0.3): stick +90° → 8.66° (the +Y corner, exactly as predicted), −90° → −8.66°, +20° → 4.36° (half-way), neutral while facing 30° → 0° (centre), stick 160° (backwards) → 8.66° at the goal. With the keeper back on his line, a −70° shot at power 0.45 beat him. 6 of 6 scored, 0 runtime errors.
+- `shortcut:` the 40° full-corner angle is a literal on the Divide node in `ResolvePassAim`. Make it a `Kicking|Tuning` variable if it needs regular tuning.
+- **Not verified:** gamepad feel, camera-relative stick on the second half (if teams swap ends later, the goal choice must follow), and shots from very wide angles. It's uniform random, not under player control; tie it to an attribute or input if wanted.
+
+### Keepers are real players: receive, pass, pink kit + blue gloves (2026-12-18, replaces `BP_Goalkeeper` in the level)
+- **What changed:** each keeper is now a normal `BP_FootballPlayer` with `bIsKeeper` ticked (new bool, instance-editable). So he has the same body, animation, ball control, kicking and switching as everyone else. The old green `BP_Goalkeeper` actors were removed from `L_FootballPitch_1` and replaced by `Blue_GK_Player` (x −5150, TeamId 0) and `Red_GK_Player` (x 5150, yaw 180, TeamId 1). `BP_Goalkeeper` / `MI_KeeperKit` still exist but nothing in the level uses them.
+- **`BPC_Goalkeeper` is now a component on every `BP_FootballPlayer`** (component name `Goalkeeper`). `InitKeeper` only switches on when the owner has `bIsKeeper`, so it's idle on outfield players.
+  - New ref var `KP` (the owner as a player).
+  - `UpdatePosition`: the same positioning maths, but it moves him with `SetMoveInput` (the normal player movement) and faces the ball with `SetStrafeHeld` + `StrafeYaw`, instead of `AddMovementInput` + `SetActorRotation`.
+  - `UpdateKeeper`: does nothing while he has the ball at his feet or is auto-receiving. When the human controls him, he doesn't auto-position (you move him), but saves and dives still fire. `TrySave` and `CheckShot` only run when `BP_Football.LastTeam` is the other team, so a back-pass is received at the feet and not caught or dived at (the back-pass rule).
+  - `UpdateHold` (after a catch): instead of punting, after `HoldTime` he puts the ball at his feet and takes possession (`BallControl.SetPossession`). On the human team the controller switches to him (`SwitchTo`).
+  - `EnterState`: a dive stops his movement input. Recovery (state 0) calls `SetAnimationMode(AnimationBlueprint)`, because `PlayAnimation` for the dive takes the mesh off the ABP.
+- **`BPC_PlayerAI`:** the AI tick sends keepers to the new `ThinkKeeper` instead of `ThinkAI`. With the ball he plays `ChoosePass`'s pick (short or lofted). If nobody is open he plays a 0.85 lofted pass 15 m upfield. Without the ball he does nothing (the GK component moves him). `ThinkKeeper` sets his `RoleLine` to 9, so other players' cover/track/partner loops (which look at lines 0–2) ignore him.
+  - Keepers are excluded from pressing (`PressScore` returns 1e8 for them) and from nearest-to-ball chasing (`UpdateTeamPhase`).
+- **Controller:** `SwitchToNearestToBall` skips keepers, so you only control the keeper after a pass to him (`LockTarget` auto-switch) or after he catches the ball.
+- **GameMode:** `SetupPractice` keeps the +X keeper (a `BP_FootballPlayer` with `bIsKeeper` and x > 0) and destroys the other players except you.
+- **Kit:** `M_Kit_Outfield`'s Custom node has new inputs `GloveColor` (vector), `LongSleeves`, `Gloves` and `GloveStart` (scalars; defaults 0/0/46, so outfield kits are unchanged). The code adds `if(LongSleeves>0.5 && z>=60 && ax>=36) c=Shirt; if(Gloves>0.5 && z>=60 && ax>=GloveStart) c=GloveColor;`. New `MI_Kit_Keeper` (`Materials/Kits`): pink (1, 0.05, 0.45) shirt/shorts/socks, near-black trim, blue (0.02, 0.15, 1) gloves, long sleeves on. Both keepers use it on both mesh slots. Checked with a viewport screenshot.
+- **Verified in PIE** (normal match, test passes fired via scripted queued kicks):
+  - Both keepers initialise (GoalX ±5250) and walk out to their line using normal movement.
+  - **Back-pass to the human team's keeper:** `LockTarget` = keeper, control switched to him, he got the ball at his feet (`bHasBall`), with no catch or save.
+  - **Human keeper passes:** a short pass from him went to a teammate and control switched away.
+  - **AI keeper distribution:** ball at the red keeper's feet → he passed to red `C_11`, who controlled it. A red back-pass to him was received and passed straight back out.
+  - **Saves:** a central shot was parried. An angled shot made him dive (DiveVel −570), and he recovered to state 0 with the mesh back on `AnimationBlueprint`.
+  - 0 runtime errors.
+- `shortcut:` both teams' keepers wear the same pink kit. Add a second keeper MI if the two need to differ.
+- `shortcut:` `GloveStart` 46 cm is tuned to `SKM_Manny_Simple`'s rest pose (the glove colour runs a little up the forearm).
+- `shortcut:` the AI keeper has no "pick up a loose ball with his hands" (he receives it at his feet) and no goal-kick or throw. He always plays it short or launches it.
+- **Not verified:** live gamepad play as the keeper, the keeper in Shooting Practice, or a real-match back-pass with outfield players nearby. In one run, teammates ran onto the slow back-pass first, which is the existing outfield receive logic. `Dev/BP_LiftTestDriver.LogState` still looks for a `BP_Goalkeeper` (dev logging only; its cast now fails).
+
+### Momentum, attributes and situational passing (2026-12-18, PES-weight pass)
+- **Root cause of "body = velocity":** the CharacterMovement component had MaxAcceleration 8000 and GroundFriction 8, so velocity snapped to the body's facing in about 0.01 s. Our own `UpdateSpeed`/`UpdateDirection` already did the slow turning (see "Heavier turning" above); the physics layer just never let momentum survive.
+- **New `BP_FootballPlayer.UpdateMomentumGrip`** (runs every tick right after `ApplyMovement`) sets the movement component's ground grip and acceleration each frame:
+  - Grip goes from `MomentumGripSlow` (8, the old feel) at walk speed down to `MomentumGripSprint` (1.2) at sprint speed, so a sprinting player's velocity lags behind his body and slides through turns.
+  - Off the ball, acceleration is capped by `MomentumMaxAccel` (1500 cm/s²).
+  - With the ball: grip never drops below `MomentumGripWithBall` (8) and acceleration uses `MomentumMaxAccelWithBall` (8000). The dribble system already models heavy touches, and lower values broke it (the dribble regression lost the ball in the sprint phase with either low grip or low acceleration, A/B tested).
+  - Strafe, jockey and strafe-dribble always use full grip.
+- **New `BP_FootballPlayer.ApplyAttributes`** (runs once at BeginPlay) scales the tuning by attribute, with 70 as neutral and the formula ×(1 + (attr−70)·k):
+  - `AttrAcceleration` (k 0.008) and `AttrStrength` (k −0.002, heavier means slower to accelerate): `Acceleration` / `SprintAcceleration`.
+  - `AttrSprintSpeed` (0.0035): `SprintSpeed`.
+  - `AttrAgility` (0.008): `TurnRateSlow` / `TurnRateSprint`.
+  - `AttrBalance`: momentum grip (0.008) and `TurnSlowdown` (−0.008).
+  - New attributes: `AttrAcceleration`, `AttrSprintSpeed`, `AttrWeakFoot` and `bLeftFooted` (all instance-editable). `AttrAgility` / `AttrStrength` / `AttrBalance` / `AttrDribbling` are now instance-editable too.
+- **Role attributes on the 21 placed players** (Agility / Strength / Balance / Acceleration / SprintSpeed / WeakFoot):
+  - CB 55/85/75/60/66/45.
+  - LB/RB 76/65/70/78/80/50.
+  - LM/RM 83/60/72/82/82/55.
+  - CM 73/70/78/70/70/65.
+  - ST 72/78/72/76/77/60.
+  - GK 65/75/70/60/55/40.
+  - LB and LM are left-footed.
+- **Passing (`BPC_Kicking`):**
+  - New `SituationError()`, applied in `PrepPassAccuracy` to every kick as ×(1 + SituationError) on the random error. It adds:
+    - **Pressure:** `PressureErrorFactor` (0.6) × closeness of the nearest opponent, using BallControl's `PressureMinRadius`..`PressureRadius`.
+    - **Off-balance:** `OffBalanceErrorFactor` (0.8) × (angle between velocity and body ÷ 90°) × (speed ÷ 4 m/s), scaled by Balance. Kicking just after a turn, while momentum still carries you the old way, is less accurate.
+    - **Weak foot:** `WeakFootErrorFactor` (0.6) × (100 − AttrWeakFoot)/100 when the ball is on the side of the weaker foot (ball side vs `bLeftFooted`).
+  - `LockedPassErrorScale` 0 → 0.5, so targeted passes are no longer always perfect. Stationary passes stay accurate; the existing speed and body-angle terms now matter.
+  - `PassArriveNear` 12 → 8 m/s: short passes arrive softer.
+  - Windup (plant foot): `KickWindupTime` 0 → 0.06 s, multiplied by (1 + `WindupSpeedScale` (1.0) × speed ÷ sprint speed), so about 0.12 s at full sprint. One-touch is still ×0.6.
+- **Measured (`Dev/BP_MoveTestDriver`, no ball, before → after):**
+  - Jog 90°: velocity follows the body 0.28 → 0.38 s; carry past the turn point 82 → 124 cm.
+  - Sprint 90°: 0.58 → 0.67 s, 254 → 277 cm.
+  - Sprint 180°: 0.78 → 0.85 s.
+  - Accel and stop unchanged: 0→7 m/s 1.0 s; sprint stop 0.9 s / 3.8 m.
+  - The sharp-turn pivot from "Heavier turning" still does most of the work at sprint. Lower `MomentumGripSprint` for more slide.
+- **Verified:**
+  - Dribble regression `has=true` on every phase until afterpass, lost=2.
+  - Simulated full match (AI kicked off, throw-in, goal), 0 runtime errors.
+- `shortcut:` the attribute k factors, the 4 m/s and 90° in `SituationError`, and the role table are literals or hand-picked. Move them into a data asset when a real squad/attribute system arrives.
+- `Dev/BP_MoveTestDriver` (`shortcut:` dev only): drop it in the level with Practice + SkipMenu on. It runs jog 90°, sprint 90°, sprint 180° and sprint stop from x −30 m and prints `MOVE phase t x y speed velYaw bodyYaw`.
+- **Not verified:** feel on a real gamepad, the pressure and weak-foot terms in isolation (only no-error and AI-plays-on were checked), and ApplyAttributes on players spawned at runtime (they use the defaults, all 70).
 
 ### AI attacking: carry, pass into space when pressed, shoot (2026-12-14)
 - **Where:** `BPC_PlayerAI`. In `ThinkAI` the has-ball branch used to stop, face the human and queue a ShortPass. It now calls the new **`ThinkWithBall`**. The old nodes were deleted.
@@ -1203,7 +1293,7 @@ Applies to short passes (A), long passes (A + lift) and lofted passes (X) that h
   - `shortcut:` HUD-drawn menu because the editor tools can't build UMG widget trees. Rebuild it as a UMG widget once menus grow (settings, team select).
 - **Shooting Practice** (`BP_FootballGameMode`):
   - `bPractice` (`Match|State`) = its class default OR the `Practice` URL option. Tick `bPractice` in the GameMode defaults to test practice straight from PIE on the pitch level.
-  - `SetupPractice` (called once after the 0.2 s start delay) destroys every `BP_FootballPlayer` except you and every `BP_Goalkeeper` with x < 0, leaving the +X keeper.
+  - `SetupPractice` (called once after the 0.2 s start delay) destroys every `BP_FootballPlayer` except you and the +X keeper (`bIsKeeper` and x > 0; changed 2026-12-18 when keepers became players).
   - `Kickoff` puts the ball at x = `PracticeSpotX` (3150 = 21 m from goal, `Match|Tuning`) instead of the centre spot. `RestartFromSpot` calls `Kickoff` in practice, so goal kicks and throw-ins also give you the ball back. Tick resets via `Kickoff` after `RestartDelay` if the ball ends up 25 m behind the spot (keeper punts).
 - **Verified in PIE:** the menu draws (screenshot). Practice (via the `bPractice` default): only you at (3090, 0) with the ball plus the +X keeper; a ball teleported into the goal scored (HomeScore 1) and came back to the spot; a ball at halfway reset too. Normal mode still has 20 outfield + 2 keepers and kicks off at the centre.
 - **Not verified:** pressing the menu buttons (no scripted key presses), so the `OpenLevel` jump and the `Practice` option arriving through the URL are untested. Gamepad navigation is untested.
@@ -1307,7 +1397,48 @@ Recommended order (assessment 2026-12-04):
     - 175/620 was tested too and gave 80%, which is too strong.
   - **Empty A-button mapping** removed from `IMC_Football`. It caused the "Key Mapping with a blank action" warning; A → `IA_Pass` is still there.
 - **Found, not fixed:**
-  - **Red AI never shoots:** it needs to reach 20 m and |y| < 11 m (`ShootRange`/`ShootMaxY`) and it passes when pressed within 3 m, so it never gets there against blue's press. Next: shoot from 25 m when not pressed, plus forward runs.
+  - ~~**Red AI never shoots:**~~ (fixed 2026-12-18 by `WantShot` long shots, see below) it needs to reach 20 m and |y| < 11 m (`ShootRange`/`ShootMaxY`) and it passes when pressed within 3 m, so it never gets there against blue's press. Next: shoot from 25 m when not pressed, plus forward runs.
   - **Players briefly overlap** in crowds (centres 6–46 cm apart, capsules touch at 70). A head-on run into a standing player stops at exactly 70 cm, so collision works. Suspect two characters pushing at once, or `Kickoff` teleporting the human without a sweep.
-  - **Loose ball idle 10 s** once at (−31, −27) m, and nobody went for it. Not reproduced.
+  - ~~**Loose ball idle 10 s**~~ (cause found and fixed 2026-12-18, see below) once at (−31, −27) m, and nobody went for it. Not reproduced.
   - The keeper always parries (shots are above `CatchMaxSpeed` 1800), so there are no catches from 15 m. Fine for now.
+
+### Full 90-minute AI-vs-AI matches + life-like tactics (2026-12-18)
+- **How it was tested:** 6 full matches (10 real minutes each), both teams AI-controlled.
+  - Dev rig `Dev/BP_MatchStatsLogger` (`shortcut:` dev only, **not placed in the level**). To use it, drag it into the level and press Play. It turns `bAutoPlay` on for all players, so the AI also drives your pawn, and it writes a `STAT` line to the log every 0.1 s (ball position and speed, last team, carrier team, score, team mean depths, defensive lines). Remove it again afterwards.
+  - `BPC_PlayerAI.bAutoPlay` (`shortcut:` dev only): the AI drives a human-possessed pawn. `UpdateDesiredMovement` then treats that pawn's input as world-space, not camera-relative.
+- **Bugs found and fixed:**
+  1. **Ball stuck forever (match 1 at 7', match 3 at 56').**
+     - Cause 1: the nearest player was a defender more than 10 m from home, and the RECOVER rule sent him home every frame, so he swayed back and forth. Fix: in `RoleTactics`, RECOVER no longer overrides the chase when `bChaseBall` is true.
+     - Cause 2: two opposing chasers arrived on a dead ball. Both stood about 1.4 m away inside their arrive radius (120 cm), and neither was close enough to take it (ControlRadius 55). Fix: new `ChaseLooseBall` aims the chase target `ChaseOvershoot` (150 cm) *through* the ball, so chasers always run onto it.
+     - `ChaseRadius` was also raised to 6000 cm.
+  2. **Every AI froze when the human pawn disappeared:** `ThinkAI` was gated on `GetPlayerPawn 0`; it is now gated on `IsValid(Me)`. Found when the autoplayed pawn ran off the pitch and got killed.
+  3. **Kick-off:** it always went to blue, and nobody reset positions after a goal. `GameMode.Kickoff` now:
+     - teleports every player to their formation spot;
+     - gives the kick-off to the team that conceded (`RedKickoff` compares `HomeScore` with `KickoffHomeSeen`);
+     - picks the conceding team's most central non-keeper as the taker (the human for blue).
+- **Tactics added (`BPC_PlayerAI`):**
+  - **High press (`UpdatePressHeight`, category AI|Pressing):** when the ball is in the opponent's half, the whole block steps up and the press zones widen.
+    - `PressAlpha` = clamp((ballX·attackSign − `HighPressStart`) / `HighPressRange`).
+    - `DefendDrop` lerps from `DefendDropBase` 900 to −`HighPressPush` (1000).
+    - `PressZone`/`PressZoneDef` grow by up to `HighPressZoneBoost` 0.5.
+    - Other values: `HighPressStart` −500 and `HighPressRange` 2500.
+  - **Shooting (`WantShot`, AI|OnBall):** normal shots are taken within `ShootRange` 2200 and `ShootMaxY` 1300. Long shots are also allowed within `LongShotRange` 2800 and `LongShotMaxY` 1000 when no opponent is within `LongShotClear` 500.
+  - **Pass tempo (`WantPass`):** each second, a player with the ball passes with probability `PassUrgeNear` 1.0 when an opponent is within `PassUrgeDist` 900, otherwise `PassUrgeFar` 0.3. Before this, the carrier dribbled until he was tackled. `PassFwdWeight` was raised from 0.25 to 0.5, so forward passes score higher.
+  - **Safer passes (`LaneOK`):** a pass shorter than 15 m is only chosen if its lane is wider than `PassMinLane` 120 cm.
+- **Before → after:**
+
+  | | Match 1 | Match 6 (final) |
+  |---|---|---|
+  | Score / shots | 0-0, 0 shots, ball stuck from 7' | 0-3, 4+ shots, no stalls |
+  | Possession changes | 3 restarts only | 115 |
+  | Team depth while pressing in the opponent's half | n/a | about level with halfway (blue −1 m, red −1.5 m) |
+  | Red time in the final third | 0% | 4–14% per half |
+
+  Across matches 2–6 red scored 7 goals and blue 4. There were no Blueprint runtime errors in any match.
+- **Still open:**
+  - Pass completion is only about 45–50%. The AI's short passes get intercepted a lot (the measure in the analysis script is rough).
+  - Blue rarely reaches the final third (4–7%).
+  - There's no half-time, full-time or switching ends, and the clock never stops.
+  - Players aren't kept inside the pitch boundary: a pawn that runs off the world is destroyed by KillZ.
+  - Throw-ins and goal kicks are only a placed ball; there's no taker logic.
+  - Clutter: `SupportTarget` has 3 duplicate `UpdateTeamPhase → ComputeTacticalTarget` chains.
