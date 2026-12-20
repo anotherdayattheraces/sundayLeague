@@ -1,0 +1,948 @@
+﻿{
+    "cols":  266,
+    "views":  [
+                  -0.03,
+                  -0.0183,
+                  0.9178,
+                  0.769,
+                  0.3154,
+                  0.6189,
+                  0.6996,
+                  0.4028
+              ],
+    "H":  2048,
+    "counties":  [
+                     {
+                         "name":  "Aberdeen",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_00",
+                         "x":  0.65688,
+                         "y":  0.33398,
+                         "w":  0.0301,
+                         "h":  0.01758
+                     },
+                     {
+                         "name":  "Aberdeenshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_01",
+                         "x":  0.54477,
+                         "y":  0.29248,
+                         "w":  0.16403,
+                         "h":  0.08936
+                     },
+                     {
+                         "name":  "Angus",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_02",
+                         "x":  0.57562,
+                         "y":  0.35693,
+                         "w":  0.08051,
+                         "h":  0.04932
+                     },
+                     {
+                         "name":  "Argyll and Bute",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_03",
+                         "x":  0.29496,
+                         "y":  0.38281,
+                         "w":  0.19564,
+                         "h":  0.12793
+                     },
+                     {
+                         "name":  "Clackmannanshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_04",
+                         "x":  0.5395,
+                         "y":  0.42529,
+                         "w":  0.02935,
+                         "h":  0.01611
+                     },
+                     {
+                         "name":  "Dumfries and Galloway",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_05",
+                         "x":  0.43642,
+                         "y":  0.49268,
+                         "w":  0.18736,
+                         "h":  0.07764
+                     },
+                     {
+                         "name":  "Dundee",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_06",
+                         "x":  0.60045,
+                         "y":  0.39844,
+                         "w":  0.02558,
+                         "h":  0.00928
+                     },
+                     {
+                         "name":  "East Ayrshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_07",
+                         "x":  0.48006,
+                         "y":  0.46631,
+                         "w":  0.05719,
+                         "h":  0.05859
+                     },
+                     {
+                         "name":  "East Dunbartonshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_08",
+                         "x":  0.50038,
+                         "y":  0.44238,
+                         "w":  0.0301,
+                         "h":  0.01562
+                     },
+                     {
+                         "name":  "East Lothian",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_09",
+                         "x":  0.60196,
+                         "y":  0.43896,
+                         "w":  0.0602,
+                         "h":  0.0249
+                     },
+                     {
+                         "name":  "East Renfrewshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_10",
+                         "x":  0.48834,
+                         "y":  0.46094,
+                         "w":  0.02859,
+                         "h":  0.01514
+                     },
+                     {
+                         "name":  "Edinburgh",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_11",
+                         "x":  0.57186,
+                         "y":  0.44482,
+                         "w":  0.03386,
+                         "h":  0.02002
+                     },
+                     {
+                         "name":  "Falkirk",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_12",
+                         "x":  0.52746,
+                         "y":  0.43994,
+                         "w":  0.04515,
+                         "h":  0.01758
+                     },
+                     {
+                         "name":  "Fife",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_13",
+                         "x":  0.54853,
+                         "y":  0.40381,
+                         "w":  0.09631,
+                         "h":  0.04248
+                     },
+                     {
+                         "name":  "Glasgow",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_14",
+                         "x":  0.50038,
+                         "y":  0.45215,
+                         "w":  0.02784,
+                         "h":  0.01514
+                     },
+                     {
+                         "name":  "Highland",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_15",
+                         "x":  0.31076,
+                         "y":  0.20557,
+                         "w":  0.29947,
+                         "h":  0.19824
+                     },
+                     {
+                         "name":  "Inverclyde",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_16",
+                         "x":  0.45899,
+                         "y":  0.44824,
+                         "w":  0.02935,
+                         "h":  0.01416
+                     },
+                     {
+                         "name":  "Midlothian",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_17",
+                         "x":  0.57863,
+                         "y":  0.44922,
+                         "w":  0.0474,
+                         "h":  0.02441
+                     },
+                     {
+                         "name":  "Moray",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_18",
+                         "x":  0.54778,
+                         "y":  0.29102,
+                         "w":  0.08728,
+                         "h":  0.06055
+                     },
+                     {
+                         "name":  "North Ayrshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_19",
+                         "x":  0.45673,
+                         "y":  0.45605,
+                         "w":  0.03837,
+                         "h":  0.03125
+                     },
+                     {
+                         "name":  "North Lanarkshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_20",
+                         "x":  0.51543,
+                         "y":  0.44238,
+                         "w":  0.04138,
+                         "h":  0.02979
+                     },
+                     {
+                         "name":  "Orkney",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_21",
+                         "x":  0.57261,
+                         "y":  0.14453,
+                         "w":  0.08653,
+                         "h":  0.05957
+                     },
+                     {
+                         "name":  "Perth and Kinross",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_22",
+                         "x":  0.47329,
+                         "y":  0.36035,
+                         "w":  0.13469,
+                         "h":  0.07617
+                     },
+                     {
+                         "name":  "Renfrewshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_23",
+                         "x":  0.46953,
+                         "y":  0.45117,
+                         "w":  0.03687,
+                         "h":  0.01807
+                     },
+                     {
+                         "name":  "Scottish Borders",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_24",
+                         "x":  0.56509,
+                         "y":  0.44873,
+                         "w":  0.1234,
+                         "h":  0.07861
+                     },
+                     {
+                         "name":  "Shetland",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_25",
+                         "x":  0.67645,
+                         "y":  0.01172,
+                         "w":  0.11061,
+                         "h":  0.12256
+                     },
+                     {
+                         "name":  "South Ayrshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_26",
+                         "x":  0.4462,
+                         "y":  0.48145,
+                         "w":  0.05418,
+                         "h":  0.05664
+                     },
+                     {
+                         "name":  "South Lanarkshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_27",
+                         "x":  0.50865,
+                         "y":  0.45996,
+                         "w":  0.07223,
+                         "h":  0.05176
+                     },
+                     {
+                         "name":  "Stirling",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_28",
+                         "x":  0.46351,
+                         "y":  0.39648,
+                         "w":  0.09105,
+                         "h":  0.05566
+                     },
+                     {
+                         "name":  "West Dunbartonshire",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_29",
+                         "x":  0.48157,
+                         "y":  0.43799,
+                         "w":  0.02483,
+                         "h":  0.02246
+                     },
+                     {
+                         "name":  "West Lothian",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_30",
+                         "x":  0.54251,
+                         "y":  0.44434,
+                         "w":  0.03913,
+                         "h":  0.02441
+                     },
+                     {
+                         "name":  "Western Isles",
+                         "country":  "Scotland",
+                         "half":  "N",
+                         "tex":  "T_UKC_31",
+                         "x":  0,
+                         "y":  0.22021,
+                         "w":  0.36569,
+                         "h":  0.14404
+                     },
+                     {
+                         "name":  "Antrim",
+                         "country":  "Northern Ireland",
+                         "half":  "N",
+                         "tex":  "T_UKC_32",
+                         "x":  0.3243,
+                         "y":  0.50635,
+                         "w":  0.0775,
+                         "h":  0.08691
+                     },
+                     {
+                         "name":  "Armagh",
+                         "country":  "Northern Ireland",
+                         "half":  "N",
+                         "tex":  "T_UKC_33",
+                         "x":  0.30324,
+                         "y":  0.56885,
+                         "w":  0.05794,
+                         "h":  0.04248
+                     },
+                     {
+                         "name":  "Down",
+                         "country":  "Northern Ireland",
+                         "half":  "N",
+                         "tex":  "T_UKC_34",
+                         "x":  0.31979,
+                         "y":  0.5625,
+                         "w":  0.10233,
+                         "h":  0.06104
+                     },
+                     {
+                         "name":  "Fermanagh",
+                         "country":  "Northern Ireland",
+                         "half":  "N",
+                         "tex":  "T_UKC_35",
+                         "x":  0.20241,
+                         "y":  0.56934,
+                         "w":  0.08578,
+                         "h":  0.04736
+                     },
+                     {
+                         "name":  "Londonderry",
+                         "country":  "Northern Ireland",
+                         "half":  "N",
+                         "tex":  "T_UKC_36",
+                         "x":  0.26185,
+                         "y":  0.51367,
+                         "w":  0.07901,
+                         "h":  0.05078
+                     },
+                     {
+                         "name":  "Tyrone",
+                         "country":  "Northern Ireland",
+                         "half":  "N",
+                         "tex":  "T_UKC_37",
+                         "x":  0.22197,
+                         "y":  0.53906,
+                         "w":  0.12265,
+                         "h":  0.05908
+                     },
+                     {
+                         "name":  "Cheshire",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_38",
+                         "x":  0.59217,
+                         "y":  0.67139,
+                         "w":  0.10008,
+                         "h":  0.04932
+                     },
+                     {
+                         "name":  "Cumbria",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_39",
+                         "x":  0.55755999999999994,
+                         "y":  0.51709,
+                         "w":  0.12114,
+                         "h":  0.104
+                     },
+                     {
+                         "name":  "Durham",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_40",
+                         "x":  0.65688,
+                         "y":  0.54248,
+                         "w":  0.09857,
+                         "h":  0.04492
+                     },
+                     {
+                         "name":  "East Riding of Yorkshire",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_41",
+                         "x":  0.7547,
+                         "y":  0.60791,
+                         "w":  0.10309,
+                         "h":  0.05762
+                     },
+                     {
+                         "name":  "Greater Manchester",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_42",
+                         "x":  0.62603,
+                         "y":  0.65039,
+                         "w":  0.07223,
+                         "h":  0.03711
+                     },
+                     {
+                         "name":  "Lancashire",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_43",
+                         "x":  0.60196,
+                         "y":  0.60205,
+                         "w":  0.08578,
+                         "h":  0.07031
+                     },
+                     {
+                         "name":  "Merseyside",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_44",
+                         "x":  0.59895,
+                         "y":  0.64941,
+                         "w":  0.04665,
+                         "h":  0.03809
+                     },
+                     {
+                         "name":  "North Yorkshire",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_45",
+                         "x":  0.64184,
+                         "y":  0.56543,
+                         "w":  0.18886,
+                         "h":  0.09521
+                     },
+                     {
+                         "name":  "Northumberland",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_46",
+                         "x":  0.6313,
+                         "y":  0.46191,
+                         "w":  0.10158,
+                         "h":  0.09521
+                     },
+                     {
+                         "name":  "South Yorkshire",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_47",
+                         "x":  0.69902,
+                         "y":  0.65381,
+                         "w":  0.08051,
+                         "h":  0.03613
+                     },
+                     {
+                         "name":  "Tyne and Wear",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_48",
+                         "x":  0.69676,
+                         "y":  0.52734,
+                         "w":  0.04515,
+                         "h":  0.02832
+                     },
+                     {
+                         "name":  "West Yorkshire",
+                         "country":  "England",
+                         "half":  "N",
+                         "tex":  "T_UKC_49",
+                         "x":  0.67269,
+                         "y":  0.62646,
+                         "w":  0.07901,
+                         "h":  0.04346
+                     },
+                     {
+                         "name":  "Bedfordshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_50",
+                         "x":  0.78706,
+                         "y":  0.77441,
+                         "w":  0.04891,
+                         "h":  0.04834
+                     },
+                     {
+                         "name":  "Berkshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_51",
+                         "x":  0.71708,
+                         "y":  0.84082,
+                         "w":  0.08954,
+                         "h":  0.02393
+                     },
+                     {
+                         "name":  "Bristol",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_52",
+                         "x":  0.62754,
+                         "y":  0.84375,
+                         "w":  0.02182,
+                         "h":  0.01709
+                     },
+                     {
+                         "name":  "Buckinghamshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_53",
+                         "x":  0.75169,
+                         "y":  0.78467,
+                         "w":  0.05794,
+                         "h":  0.06738
+                     },
+                     {
+                         "name":  "Cambridgeshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_54",
+                         "x":  0.80286,
+                         "y":  0.7373,
+                         "w":  0.08427,
+                         "h":  0.06787
+                     },
+                     {
+                         "name":  "Cornwall",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_55",
+                         "x":  0.34537,
+                         "y":  0.89795,
+                         "w":  0.17457,
+                         "h":  0.09375
+                     },
+                     {
+                         "name":  "Derbyshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_56",
+                         "x":  0.68322,
+                         "y":  0.66504,
+                         "w":  0.07223,
+                         "h":  0.0791
+                     },
+                     {
+                         "name":  "Devon",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_57",
+                         "x":  0.47555,
+                         "y":  0.86914,
+                         "w":  0.14597,
+                         "h":  0.0957
+                     },
+                     {
+                         "name":  "Dorset",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_58",
+                         "x":  0.61099,
+                         "y":  0.88379,
+                         "w":  0.10459,
+                         "h":  0.05273
+                     },
+                     {
+                         "name":  "East Sussex",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_59",
+                         "x":  0.82318,
+                         "y":  0.87842,
+                         "w":  0.09105,
+                         "h":  0.03857
+                     },
+                     {
+                         "name":  "Essex",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_60",
+                         "x":  0.84048,
+                         "y":  0.79443,
+                         "w":  0.10685,
+                         "h":  0.06006
+                     },
+                     {
+                         "name":  "Gloucestershire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_61",
+                         "x":  0.6313,
+                         "y":  0.79248,
+                         "w":  0.08879,
+                         "h":  0.06592
+                     },
+                     {
+                         "name":  "Greater London",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_62",
+                         "x":  0.80211,
+                         "y":  0.82959,
+                         "w":  0.07073,
+                         "h":  0.03955
+                     },
+                     {
+                         "name":  "Hampshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_63",
+                         "x":  0.68849,
+                         "y":  0.85742,
+                         "w":  0.10158,
+                         "h":  0.06201
+                     },
+                     {
+                         "name":  "Herefordshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_64",
+                         "x":  0.59669,
+                         "y":  0.76709,
+                         "w":  0.06622,
+                         "h":  0.05469
+                     },
+                     {
+                         "name":  "Hertfordshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_65",
+                         "x":  0.78405,
+                         "y":  0.79541,
+                         "w":  0.07825,
+                         "h":  0.04639
+                     },
+                     {
+                         "name":  "Isle of Wight",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_66",
+                         "x":  0.71859,
+                         "y":  0.91162,
+                         "w":  0.04515,
+                         "h":  0.02002
+                     },
+                     {
+                         "name":  "Kent",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_67",
+                         "x":  0.84424,
+                         "y":  0.84717,
+                         "w":  0.11512,
+                         "h":  0.05566
+                     },
+                     {
+                         "name":  "Leicestershire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_68",
+                         "x":  0.71708,
+                         "y":  0.71582,
+                         "w":  0.07825,
+                         "h":  0.05566
+                     },
+                     {
+                         "name":  "Lincolnshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_69",
+                         "x":  0.76749,
+                         "y":  0.64893,
+                         "w":  0.10685,
+                         "h":  0.09961
+                     },
+                     {
+                         "name":  "Norfolk",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_70",
+                         "x":  0.85327,
+                         "y":  0.71387,
+                         "w":  0.12942,
+                         "h":  0.06006
+                     },
+                     {
+                         "name":  "Northamptonshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_71",
+                         "x":  0.73815,
+                         "y":  0.74512,
+                         "w":  0.08202,
+                         "h":  0.0625
+                     },
+                     {
+                         "name":  "Nottinghamshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_72",
+                         "x":  0.7374,
+                         "y":  0.66895,
+                         "w":  0.05944,
+                         "h":  0.06738
+                     },
+                     {
+                         "name":  "Oxfordshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_73",
+                         "x":  0.7073,
+                         "y":  0.7876,
+                         "w":  0.07073,
+                         "h":  0.06641
+                     },
+                     {
+                         "name":  "Rutland",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_74",
+                         "x":  0.77803,
+                         "y":  0.73535,
+                         "w":  0.03612,
+                         "h":  0.0249
+                     },
+                     {
+                         "name":  "Shropshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_75",
+                         "x":  0.58992,
+                         "y":  0.71338,
+                         "w":  0.08277,
+                         "h":  0.06494
+                     },
+                     {
+                         "name":  "Somerset",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_76",
+                         "x":  0.54176,
+                         "y":  0.84668,
+                         "w":  0.13017,
+                         "h":  0.06396
+                     },
+                     {
+                         "name":  "Staffordshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_77",
+                         "x":  0.64936,
+                         "y":  0.69336,
+                         "w":  0.07374,
+                         "h":  0.07422
+                     },
+                     {
+                         "name":  "Suffolk",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_78",
+                         "x":  0.86832,
+                         "y":  0.75342,
+                         "w":  0.11663,
+                         "h":  0.05713
+                     },
+                     {
+                         "name":  "Surrey",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_79",
+                         "x":  0.77577,
+                         "y":  0.84863,
+                         "w":  0.07524,
+                         "h":  0.03955
+                     },
+                     {
+                         "name":  "Warwickshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_80",
+                         "x":  0.68924,
+                         "y":  0.74121,
+                         "w":  0.06622,
+                         "h":  0.06787
+                     },
+                     {
+                         "name":  "West Midlands",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_81",
+                         "x":  0.66892,
+                         "y":  0.74268,
+                         "w":  0.06546,
+                         "h":  0.03271
+                     },
+                     {
+                         "name":  "West Sussex",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_82",
+                         "x":  0.76674,
+                         "y":  0.87695,
+                         "w":  0.08277,
+                         "h":  0.0415
+                     },
+                     {
+                         "name":  "Wiltshire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_83",
+                         "x":  0.65764,
+                         "y":  0.82861,
+                         "w":  0.07299,
+                         "h":  0.07031
+                     },
+                     {
+                         "name":  "Worcestershire",
+                         "country":  "England",
+                         "half":  "S",
+                         "tex":  "T_UKC_84",
+                         "x":  0.63431,
+                         "y":  0.76221,
+                         "w":  0.07449,
+                         "h":  0.04639
+                     },
+                     {
+                         "name":  "Clwyd",
+                         "country":  "Wales",
+                         "half":  "S",
+                         "tex":  "T_UKC_85",
+                         "x":  0.52822,
+                         "y":  0.68115,
+                         "w":  0.10609,
+                         "h":  0.05469
+                     },
+                     {
+                         "name":  "Dyfed",
+                         "country":  "Wales",
+                         "half":  "S",
+                         "tex":  "T_UKC_86",
+                         "x":  0.42588,
+                         "y":  0.75244,
+                         "w":  0.13619,
+                         "h":  0.08887
+                     },
+                     {
+                         "name":  "Gwent",
+                         "country":  "Wales",
+                         "half":  "S",
+                         "tex":  "T_UKC_87",
+                         "x":  0.58089,
+                         "y":  0.80322,
+                         "w":  0.05869,
+                         "h":  0.0459
+                     },
+                     {
+                         "name":  "Gwynedd",
+                         "country":  "Wales",
+                         "half":  "S",
+                         "tex":  "T_UKC_88",
+                         "x":  0.46877,
+                         "y":  0.67432,
+                         "w":  0.10986,
+                         "h":  0.08252
+                     },
+                     {
+                         "name":  "Mid Glamorgan",
+                         "country":  "Wales",
+                         "half":  "S",
+                         "tex":  "T_UKC_89",
+                         "x":  0.54778,
+                         "y":  0.81738,
+                         "w":  0.04665,
+                         "h":  0.03955
+                     },
+                     {
+                         "name":  "Powys",
+                         "country":  "Wales",
+                         "half":  "S",
+                         "tex":  "T_UKC_90",
+                         "x":  0.53424,
+                         "y":  0.72412,
+                         "w":  0.08126,
+                         "h":  0.10352
+                     },
+                     {
+                         "name":  "South Glamorgan",
+                         "country":  "Wales",
+                         "half":  "S",
+                         "tex":  "T_UKC_91",
+                         "x":  0.56208,
+                         "y":  0.8418,
+                         "w":  0.04515,
+                         "h":  0.01855
+                     },
+                     {
+                         "name":  "West Glamorgan",
+                         "country":  "Wales",
+                         "half":  "S",
+                         "tex":  "T_UKC_92",
+                         "x":  0.50564,
+                         "y":  0.81982,
+                         "w":  0.06396,
+                         "h":  0.02783
+                     }
+                 ],
+    "W":  1329,
+    "rows":  410
+}
