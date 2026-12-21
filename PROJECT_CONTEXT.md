@@ -1395,6 +1395,135 @@ Applies to short passes (A), long passes (A + lift) and lofted passes (X) that h
 - **Not verified:** gamepad View-button toggle and Backspace (not scriptable); how it *feels* at full speed over a whole match; the human-pressing rule with a real user; performance on a low-end PC (each AI loops all 20 players about 4× per 0.25 s, cheap at this size).
 - `shortcut:` no offside line (runs in behind stop at the last defender + 2 m), no zonal hand-off of runners between lines, no AI pass *timed* to runs, wingers' "cut inside" only applies off the ball, and keepers aren't part of the role system. Pressing still uses the old `AITackleChance` tackles.
 
+### PES-style goal kick with run-up and behind-the-taker camera + presser tackle fix (2026-12-21, supersedes the goal-kick placement in "Goal kicks taken by the keeper")
+- **`GameMode.GoalKick` (rewritten):**
+  - The ball goes on the six-yard line (5.5 m out), 5 m to the side the ball went out on.
+  - The defending keeper stands 2.6 m behind it, slightly inside. **He is not given possession.**
+  - Opponents are moved out of the box as before. `Ball.LockForRestart(keeper)` stops anyone else touching it.
+  - `RestartReadyAt` = now + 1.5 s on the keeper. For blue, control switches to the keeper as before.
+- **Taker movement:** `BP_FootballPlayer.RestartSteer`, called first in `AerialSteer` (so it is at the start of `UpdateTargetSpeed`).
+  - While the ball's `RestartTaker` is this player, he faces the ball and stands still.
+  - Once a kick is queued (button released) he runs at `RunUpSpeed` (450, `Restart` category, set on all placed players) into the ball. The queued kick then fires as a normal or one-touch kick on contact.
+  - `QueueAge` is held at 0 during the run so the queue doesn't time out.
+  - Stick aim and power work as for any kick: the power bar charges while he waits.
+- **AI keeper:** `GoalKickReady()` (taker and past `RestartReadyAt`) counts as "has ball" in `BPC_PlayerAI.ThinkKeeper`. It picks a pass with the normal keeper logic, queues it and runs up.
+- **Camera:** new `BP_BroadcastCamera.RestartView`, called before `UpdateCamera` on Tick. While the ball's `RestartTaker` is this controller's pawn, the camera sits behind the ball, looking upfield:
+  - `RestartBack` 750 cm behind, `RestartHeight` 260 cm up, looking `RestartLookAhead` 2500 cm ahead (`Camera|Restart`).
+  - Stick input is camera-relative, so stick-up is upfield.
+  - It cuts back to the broadcast view the moment the ball is kicked (the lock clears).
+- **Presser tackle fix:** `BPC_PlayerAI.PressGoalSide` 90 → **30** (CDO, template and all placed players).
+  - The presser stopped 90 cm + `ArriveRadius` 120 from the ball, about 1.8 m away, just outside `AITackleDist` 170. So a carrier who stood still was never tackled.
+  - Now he closes to about 1.5 m and tackles.
+- **Verified in PIE (scripted, dev rig `Dev/BP_TackleTestDriver` placed for the test, then removed):**
+  - **Blue goal kick** (ball out wide of the −X goal): the ball was placed at (−4700, 500), the keeper at (−4960, 440), and the camera at (−5450, 500, 272) looking upfield.
+    - The keeper held still while LongBall charged for 0.6 s, then ran 2.6 m and kicked a `LoftedPass` at 21.3 m/s, 24°.
+    - The camera returned to the broadcast view (pitch −28) and the lock cleared.
+  - **Red AI goal kick:** the keeper waited about 1.5 s, ran up, and played a `ShortPass` to a teammate. Play continued.
+  - **Tackling:**
+    - The human pressed B 90 cm from a red carrier: 1 clean win and 3 misses from 4 attempts that triggered.
+    - Red AI tackled an idle blue carrier (win, misses and a loose ball) once `PressGoalSide` was fixed.
+    - A blue AI tackle won the ball during free play.
+    - No Blueprint runtime errors.
+- **Not verified:** a real gamepad; the human goal kick with the stick aimed; how the camera cut looks on screen.
+- `shortcut:`
+  - The camera cuts rather than blends.
+  - There is no aim arrow or kick-type choice UI.
+  - The opponents' mid-block never presses a carrier who stands still deep in his own half (red waits in its zone), so an idle human there is never tackled.
+  - ~~No corners yet~~ (corners added 2026-12-21, see "Corners").
+
+### Corners (2026-12-21)
+- **Rule:** the ball crosses the goal line and it's not a goal → `RestartFromSpot` compares `Ball.LastTeam` with the defending team (+X end = red/1). If the defenders touched it last it's a **`GameMode.Corner`**, otherwise a `GoalKick`. The `CheckBall` message now reads "Out of play: goal line".
+- **Last touch is now accurate** (before this, `LastTeam` only changed on possession):
+  - `BP_Football.NoteToucher(Who)` sets `LastTeam` from a `BP_FootballPlayer`.
+  - It's called at the end of `KickBall` (every kick, header or cross) and from `BPC_Goalkeeper.TrySave` (parries).
+  - It's also called from a new `OnComponentHit(BallCollision)` event, which covers deflections off bodies. Hit events are turned on in `BeginPlay`.
+- **`Corner` setup:**
+  - The ball goes on the corner spot (40 cm in from each line).
+  - Taker: the nearest non-keeper attacker. He stands 2.4 m behind the ball on the line from the ball to the penalty spot, so a run-up with no stick input goes into the box.
+  - Five attackers go to box slots: near post, penalty spot, far post, back post and edge.
+  - Six defenders go to marking slots, and the defending keeper goes to his line.
+  - Other opponents within 9.15 m of the ball are pushed out to 9.5 m.
+  - Everyone's speed is zeroed. The lock, `RestartReadyAt` (+2 s), the switch to the taker for blue, and the behind-the-taker camera work as for goal kicks.
+  - Slot counters: `CornerSlotA/D`. Taker search: `CornerTaker/CornerBest`.
+- **Set-piece freeze:** in `RestartSteer`, any player for whom `Ball.IsLockedFor(self)` is true (a set piece is live and he isn't the taker) stands still facing the ball until it's played. This applies to goal kicks too.
+- **AI corner taker:** `RestartSteer` (non-keeper AI taker) sets the stick yaw towards a point 8.6 m in from the corner, near the penalty spot. Once `GoalKickReady` it queues `CrossHigh` at 0.7 power and runs up. `AssistPass` locks onto a teammate.
+- **Camera `RestartView`** now looks from behind the ball towards a point 0.45 × `RestartLookAhead` in from the ball, near the penalty spot. This works for goal kicks and corners.
+- **Verified in PIE (scripted):**
+  - **Blue corner:** red was the last to touch (red C_11 held the ball at the byline, then the ball was put out). The taker, attackers, defenders and keeper were placed exactly with no drift.
+    - The human LongBall became a `Cross` at 29 m/s, 29°, locked onto C_6.
+    - C_6 jumped and headed it.
+  - **Red AI corner:** C_17 waited 2 s, ran up and hit `CrossHigh` at 22 m/s, 42°, towards C_9. C_9 jumped, and blue C_4 won the header.
+  - **Attacker last touch:** still a goal kick, which the red keeper took.
+  - A keeper parry set `LastTeam` to his team.
+  - No Blueprint runtime errors.
+- **Not verified:** a real pad; a natural deflection off a body going out for a corner (the hit event wasn't exercised in isolation); short corners.
+- `shortcut:`
+  - Fixed slots, assigned in actor order rather than by height or role.
+  - No short-corner option.
+  - The camera cuts rather than blends.
+  - Players frozen during goal kicks don't make runs to get open.
+
+### Crossing and jumping headers (2026-12-21)
+**Controls (human):**
+- X in the final third, wide (more than 13 m from the centre line, within 35 m of the goal line) = a cross instead of a lofted pass.
+  - **X** = standard cross (22–29°).
+  - **L2 + X** = high cross (32–40°).
+  - **R1 + X** = low driven cross: along the ground, no jump.
+  - X from deep (more than 20.5 m from the goal line) = **early cross** (15–21°), chosen automatically.
+- First-time crosses work, because the cross types allow one-touch kicks.
+- Everywhere else, X is still the old lofted pass.
+
+**Kick data:** `BPC_Kicking.CrossType()` picks the type and is called from `ResolveKickType`. There are four new rows in every `K_*` map (`Cross`, `CrossHigh`, `CrossLow`, `CrossEarly`).
+- They use `AttributeKey "Crossing"`, so a player's `Attributes["Crossing"]` scales the error.
+- The usual weak-foot, pressure and off-balance error applies (`SituationError`).
+- `HandOffPass` now starts the target's run for any type containing "Cross".
+
+**Ball (`BP_Football`):**
+- `PredictPath` simulates the real flight (gravity, drag and Magnus, identical to `ApplyAirDrag`/`ApplyMagnus`) into `PathPts`, re-predicted every 0.1 s while airborne.
+- `OnNewFlight` (end of `KickBall`) bumps `FlightId` and clears the claims.
+- `Claim0/1` + `ClaimScore0/1` allow one aerial claimant per team.
+
+**Players (`BPC_Aerial`, new component on `BP_FootballPlayer`):** it works the same way for attackers and defenders, and for AI and human players.
+- `Evaluate`: finds the earliest path point inside the player's reach, i.e. between `HeaderMinZ` (135 cm) and standing head height + jump height. Jump height = 28 + 0.45 × Jumping cm. It also checks the player can run there in time, with a reaction delay from Positioning. The best claimant per team wins (`TryClaim`).
+- `PlanJump`: the jump timing error is drawn once per flight from Jumping and Heading. `SteerToTarget` then runs the player there; this is fed into movement through `BP_FootballPlayer.AerialSteer` at the start of `UpdateTargetSpeed`. A human holding the stick keeps control.
+- `DoJump`: `LaunchCharacter`, an honest ballistic jump. If an opponent is within 1.4 m it becomes a duel: 0.45 Strength + 0.25 Jumping + 0.15 Aggression + 0.15 Balance. The loser jumps lower and heads less accurately.
+- `CheckContact`: the header only happens if the ball's swept path really passes within `ContactRadius` (34 cm) of the head. No magnet, and a mistimed jump misses.
+- `DecideIntent` + `AimHeader`: aims at goal (the far post, or the stick side), across goal / to a teammate, as a clearance (upfield and wide, lofted), or as a flick-on. The buttons decide for a human; context decides for the AI.
+- `DoHeader`: error grows with off-centre contact, a fast incoming ball, low Heading, a big turn and losing the duel. A glancing contact (more than 80% of the radius off) skews the ball and loses pace. Downward headers come from the aim plus the error.
+- **Tuning (per player, instance-editable, category `Aerial|Tuning`):** `TimingErrScale`, `HeaderErrorScale`, `ContactRadius`, `HeaderMinZ`, `ReactBase`, `ReactPerPos`, `TimingSigma`, `TimingSigmaAttr` (0.0013), `RecoverTime`, `Debug` (prints `AERIAL …` lines).
+
+**New attributes on `BP_FootballPlayer`:** `AttrHeight` (cm), `AttrHeading`, `AttrJumping`, `AttrAggression`, `AttrPositioning`. They are set per role on the 21 placed players: centre-backs and strikers are tall and strong in the air, wingers are short and weak. `BPC_Aerial.BeginPlay` scales the mesh by Height/183, clamped 0.9–1.08.
+
+**Verified in PIE (scripted, 2026-12-21):**
+- **A/B:** right-wing high cross. The striker read it in about 0.25 s, moved about 3.5 m under it, jumped and headed at goal; the keeper caught it.
+- **C:** the 194 cm red CB beat the 187 cm striker in a duel and cleared it.
+- **D:** low cross, 15 m/s along the ground. Receiver collected it with no jump.
+- **E:** a 172 cm winger vs the 194 cm CB, and a 168 cm player vs the striker. Outcomes varied (both missed, the winger headed it, the defender cleared).
+- **F:** `TimingErrScale` 4 / `HeaderErrorScale` 3 produced missed jumps and a header hit 31° into the ground.
+- **G:** left wing (aimed), early cross from 26 m and a byline cross all produced jumps and headers on goal.
+
+**Not verified:**
+- The `CrossType` zone selection through a real X press (tests queued the kick type directly).
+- Gamepad feel.
+
+**Animation:** placeholder only. The jump uses the existing Mannequin `MM_Jump` / `MM_Fall_Loop` / Land states of `ABP_FootballPlayer` (driven by `IsFalling`). There is **no head-contact pose or header clip yet**.
+
+**Mocap needed:**
+- Standing header.
+- Running and jumping header (1- and 2-footed take-off).
+- Glancing and flick-on headers.
+- Defensive clearance header.
+- Aerial duel (arms, shoulder contact).
+- Mistimed jump.
+- Landing / stumble.
+
+`shortcut:`
+- The ball ignores pawn collision while above 130 cm (`UpdatePawnBlock`), so a high ball passes through bodies unless it is headed. Upgrade to per-bone chest/shoulder hits once real animations exist.
+- AI players never choose to cross (the AI path through `ResolveKickType` returns empty).
+- Keepers are excluded from `BPC_Aerial` and use their own catching.
+- No AI defensive marking for crosses (defenders only react to the flight).
+- Height only scales the mesh, not the capsule.
+
 ## 6. Technical decisions
 
 | Date | Decision | Why |
@@ -1493,6 +1622,12 @@ Recommended order (assessment 2026-12-04):
   - There's no half-time, full-time or switching ends, and the clock never stops.
   - Players aren't kept inside the pitch boundary: a pawn that runs off the world is destroyed by KillZ.
   - Throw-ins are only a placed ball; there's no taker logic. (Goal kicks have a taker since 2026-12-21, see below.)
+
+### You always control your team's ball carrier (2026-12-21)
+- **`BP_FootballPlayerController.SwitchToCarrier`** (every Tick, right after `CheckAutoSwitch`): if any `BP_FootballPlayer` other than the controlled one has `BallControl.bHasBall` and is on your team (`SameTeam`), `SwitchTo` him. Covers interceptions, tackles, loose balls, deflections and keeper pick-ups, not only passes with a `LockTarget`. Gated by `bAutoSwitchOnPass` (so dev rigs that call `DisableAutoSwitch` are unaffected).
+- **`SwitchTo`** now clears the target's `Kicking.bKickQueued` and `bWindup` right after `Possess`, so a kick his AI had queued or started winding up is cancelled and never fires under your control.
+- `shortcut:` scans all players every tick (22, cheap); switch to an event on possession change if the player count grows. An AI one-touch already in contact on the same frame it gains the ball could still fire before the switch (not seen in testing).
+- **Verified in PIE:** ball dropped at uncontrolled blue C_0 → control on C_0 within ~0.5 s, he held it 4 s with KickCount 0 (no AI pass). 40 s with `bAutoPlay` on (dev): blue won the ball 3 times (C_3, C_5, keeper C_19); control was on each carrier by the next 0.2 s sample. 0 Blueprint runtime errors. **Not verified:** a real controller.
 
 ### Goal kicks taken by the keeper (2026-12-21)
 - **Rule:** ball over the goal line, not a goal → `CheckBall` stores `RestartSpot` (y = 0) → after `RestartDelay`, `RestartFromSpot` sees |y| < 1 and calls new **`GameMode.GoalKick`**. Goals still restart with `Kickoff` (real rule).
