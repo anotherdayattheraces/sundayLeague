@@ -1,6 +1,6 @@
-# Renders the club-creator county map of Britain + Northern Ireland from Natural Earth (public domain).
+# Renders the club-creator county map of the United Kingdom from Natural Earth (public domain).
 # Usage: powershell -File render_counties.ps1 <admin1_10m.geojson> <map_units_50m.geojson> <outDir>
-# Outputs: T_UKMap_Base/North/South.png (full map), T_UKC_NN.png (one cropped highlight per county),
+# Outputs: T_UKMap_Base/North/Midlands/South.png (full map), T_UKC_NN.png (one cropped highlight per county),
 #          counties.json (names, country, half, box as 0-1 fractions of the map, half view rects), grid.txt (click grid).
 param([string]$Admin1, [string]$Units, [string]$OutDir)
 Add-Type -AssemblyName System.Drawing
@@ -19,6 +19,9 @@ $engFix = @{
 }
 $northEng = @('Northumberland','Tyne and Wear','Durham','Cumbria','Lancashire','Merseyside','Greater Manchester','Cheshire',
               'North Yorkshire','West Yorkshire','South Yorkshire','East Riding of Yorkshire')
+# The official East Midlands + West Midlands regions.
+$midEng = @('Derbyshire','Leicestershire','Lincolnshire','Northamptonshire','Nottinghamshire','Rutland',
+            'Herefordshire','Shropshire','Staffordshire','Warwickshire','West Midlands','Worcestershire')
 # Wales: the 8 preserved counties.
 $wal = @{ 'Conwy'='Clwyd'; 'Denbighshire'='Clwyd'; 'Flintshire'='Clwyd'; 'Wrexham'='Clwyd'; 'Anglesey'='Gwynedd'; 'Gwynedd'='Gwynedd'
   'Carmarthenshire'='Dyfed'; 'Ceredigion'='Dyfed'; 'Pembrokeshire'='Dyfed'; 'Powys'='Powys'
@@ -68,17 +71,18 @@ function Add-Geom($path, $geom) {
   } }
 }
 
-# Ordered list: North half first (Scotland, NI, England), then South (England, Wales); A-Z inside each country.
-$order = @{ 'N|Scotland'=0; 'N|Northern Ireland'=1; 'N|England'=2; 'S|England'=3; 'S|Wales'=4 }
+# Ordered list: North first (Scotland, NI, England), then Midlands + South mixed (England), then Wales; A-Z inside each group.
+# Midlands shares the South's sort slot so county indices (textures, click grid) stay the same.
+$order = @{ 'N|Scotland'=0; 'N|Northern Ireland'=1; 'N|England'=2; 'M|England'=3; 'S|England'=3; 'S|Wales'=4 }
 $list = foreach ($key in $counties.Keys) {
   $country, $name = $key.Split('|')
-  $half = if ($country -eq 'Wales') { 'S' } elseif ($country -eq 'England') { if ($northEng -contains $name) { 'N' } else { 'S' } } else { 'N' }
+  $half = if ($country -eq 'Wales') { 'S' } elseif ($country -eq 'England') { if ($northEng -contains $name) { 'N' } elseif ($midEng -contains $name) { 'M' } else { 'S' } } else { 'N' }
   $path = New-Object System.Drawing.Drawing2D.GraphicsPath; $path.FillMode = 'Winding'
   foreach ($g in $counties[$key]) { Add-Geom $path $g }
   [pscustomobject]@{ Name=$name; Country=$country; Half=$half; Path=$path; Sort=('{0}|{1}' -f $order["$half|$country"], $name) }
 }
 $list = @($list | Sort-Object Sort)
-foreach ($n in $northEng) { if (-not ($list | Where-Object { $_.Name -eq $n })) { throw "north county $n missing" } }
+foreach ($n in $northEng + $midEng) { if (-not ($list | Where-Object { $_.Name -eq $n })) { throw "county $n missing" } }
 
 function New-Canvas([int]$w, [int]$h, [bool]$aa) {
   $bmp = New-Object System.Drawing.Bitmap $w, $h, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -126,12 +130,13 @@ $edges = [Edges]::Make($idBmp, [System.Drawing.Color]::FromArgb(170, 225, 235, 2
 $g.DrawImage($edges, 0, 0, $W, $H); $edges.Dispose()
 Save $bmp 'T_UKMap_Base.png'; $g.Dispose(); $bmp.Dispose()
 
-# --- half overlays (gold) ---
+# --- region overlays (gold) ---
 $gold = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(190, 255, 205, 60))
-foreach ($hf in @('N', 'S')) {
+$regionTex = [ordered]@{ N='T_UKMap_North.png'; M='T_UKMap_Midlands.png'; S='T_UKMap_South.png' }
+foreach ($hf in $regionTex.Keys) {
   $bmp, $g = New-Canvas $W $H $true
   foreach ($c in ($list | Where-Object { $_.Half -eq $hf })) { $g.FillPath($gold, $c.Path) }
-  Save $bmp ($(if ($hf -eq 'N') { 'T_UKMap_North.png' } else { 'T_UKMap_South.png' })); $g.Dispose(); $bmp.Dispose()
+  Save $bmp $regionTex[$hf]; $g.Dispose(); $bmp.Dispose()
 }
 
 # --- one cropped highlight per county + its box ---
@@ -151,7 +156,7 @@ foreach ($c in $list) {
   $i++
 }
 
-# View rect per half = union of its county boxes + 3% margin (the screen panel takes this shape, capped by the space left of the list).
+# View rect per region = union of its county boxes + 3% margin (the screen panel takes this shape, capped by the space left of the list).
 function View($hv) {
   $s = $out | Where-Object { $_.half -eq $hv }
   $x0 = ($s | ForEach-Object { $_.x } | Measure-Object -Minimum).Minimum; $y0 = ($s | ForEach-Object { $_.y } | Measure-Object -Minimum).Minimum
@@ -160,7 +165,7 @@ function View($hv) {
   $uw = $x1 - $x0; $vh = $y1 - $y0
   @([math]::Round($x0, 4), [math]::Round($y0, 4), [math]::Round($uw, 4), [math]::Round($vh, 4))
 }
-$views = @(View 'N') + @(View 'S')
+$views = @(View 'N') + @(View 'M') + @(View 'S')
 
 # --- click grid: one char per cell, code 256 + county index ('.' = sea / none) ---
 $cols = 266; $rows = 410
@@ -181,5 +186,5 @@ $bmp.Dispose()
 $all = $lines -join ''
 $missing = @(); for ($j = 0; $j -lt $list.Count; $j++) { if ($all.IndexOf([char](256 + $j)) -lt 0) { $missing += $list[$j].Name } }
 if ($lines.Count -ne $rows -or ($lines | Where-Object { $_.Length -ne $cols })) { throw 'grid size wrong' }
-"W=$W H=$H counties=$($list.Count) north=$(@($out | Where-Object half -eq 'N').Count) south=$(@($out | Where-Object half -eq 'S').Count) views=$($views -join ',')"
+"W=$W H=$H counties=$($list.Count) north=$(@($out | Where-Object half -eq 'N').Count) midlands=$(@($out | Where-Object half -eq 'M').Count) south=$(@($out | Where-Object half -eq 'S').Count) views=$($views -join ',')"
 if ($missing.Count) { "NOT CLICKABLE: $($missing -join ', ')" }

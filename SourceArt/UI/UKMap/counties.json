@@ -5,10 +5,14 @@
                   -0.0183,
                   0.9178,
                   0.769,
-                  0.3154,
+                  0.5599,
                   0.6189,
+                  0.3444,
+                  0.2329,
+                  0.3154,
+                  0.6443,
                   0.6996,
-                  0.4028
+                  0.3774
               ],
     "H":  2048,
     "counties":  [
@@ -575,7 +579,7 @@
                      {
                          "name":  "Derbyshire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_56",
                          "x":  0.68322,
                          "y":  0.66504,
@@ -655,7 +659,7 @@
                      {
                          "name":  "Herefordshire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_64",
                          "x":  0.59669,
                          "y":  0.76709,
@@ -695,7 +699,7 @@
                      {
                          "name":  "Leicestershire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_68",
                          "x":  0.71708,
                          "y":  0.71582,
@@ -705,7 +709,7 @@
                      {
                          "name":  "Lincolnshire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_69",
                          "x":  0.76749,
                          "y":  0.64893,
@@ -725,7 +729,7 @@
                      {
                          "name":  "Northamptonshire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_71",
                          "x":  0.73815,
                          "y":  0.74512,
@@ -735,7 +739,7 @@
                      {
                          "name":  "Nottinghamshire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_72",
                          "x":  0.7374,
                          "y":  0.66895,
@@ -755,7 +759,7 @@
                      {
                          "name":  "Rutland",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_74",
                          "x":  0.77803,
                          "y":  0.73535,
@@ -765,7 +769,7 @@
                      {
                          "name":  "Shropshire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_75",
                          "x":  0.58992,
                          "y":  0.71338,
@@ -785,7 +789,7 @@
                      {
                          "name":  "Staffordshire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_77",
                          "x":  0.64936,
                          "y":  0.69336,
@@ -815,7 +819,7 @@
                      {
                          "name":  "Warwickshire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_80",
                          "x":  0.68924,
                          "y":  0.74121,
@@ -825,7 +829,7 @@
                      {
                          "name":  "West Midlands",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_81",
                          "x":  0.66892,
                          "y":  0.74268,
@@ -855,7 +859,7 @@
                      {
                          "name":  "Worcestershire",
                          "country":  "England",
-                         "half":  "S",
+                         "half":  "M",
                          "tex":  "T_UKC_84",
                          "x":  0.63431,
                          "y":  0.76221,
