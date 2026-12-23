@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-15 (close control: attribute-driven touches, quality-scaled control zone, shielding, foot–ball contact sync)_
+_Last updated: 2026-12-23 (shot aiming by stick up/down, steadier shots, bigger curl; throw-ins with a chosen receiver; pass power adds pace; touch-only ball control; smaller sprint punt)_
 
 ---
 
@@ -432,7 +432,7 @@ List each system here: what it does, where it lives, what it talks to.
   - **Speed:** in `ComputeLaunchSpeed`, the ground branch now passes `GroundPassSpeed` an arrival speed of `Lerp(PassArriveNear 12, PassArriveFar 4) m/s` over `PassPaceNearDist 5` → `PassPaceFarDist 45` m, when `bDistPacedPass` is set. Otherwise it uses `K_ArriveSpeed` as before.
     - Close passes are crisp. Far passes arrive softly; their launch is close to the minimum that still reaches, because air drag means a 46 m ground pass needs about 20 m/s.
     - All four values are in `Kicking|Tuning` (instance-editable) and are set on the defaults, the BP component and placed players `C_0`–`C_8`.
-  - The power bar no longer changes the pace of targeted ground passes. Since 2026-12-14 it chooses *which* teammate (see the pass-power section).
+  - ~~The power bar no longer changes the pace of targeted ground passes.~~ Since 2026-12-14 it chooses *which* teammate (see the pass-power section). **Superseded 2026-12-23: the bar also adds pace again (see "Pass power adds pace").**
   - **Verified in PIE** (power 0.15, the human passing to moving 4-4-2 teammates):
 
     | Distance | Launch | Received |
@@ -923,6 +923,72 @@ List each system here: what it does, where it lives, what it talks to.
 - `shortcut:` if you win the ball while still holding L2, your next pass is a lifted one, because the modifier is shared. Clear `bLiftHeld` on gaining possession if that feels wrong. Also, there's no "attacker skill beats jockey" rule yet (attributes).
 - **Known AI quirk** (from before tackling, now more visible): red AI on the ball passes straight to the nearest teammate, who passes it straight back, so the ball can ping-pong between two red players for a long time. Blue's presser only chases a loose ball when it moves slower than 500 cm/s. The fix is better on-ball AI (dribble/carry, pass choice): next phase.
 
+### Shot aiming by stick up/down, steadier shots, much bigger curl (2026-12-23, user request)
+- **Aim (`BPC_Kicking.ResolvePassAim`, human shooters only; replaces the "angle to the goal centre / 40°" rule):** only the up/down part of the stick counts. Up = the far side of the goal on screen, down = the near side, for both goals. Offset = `clamp(aimDir.Y / 0.5, −1, 1) × ShotAimHalfWidth` (320 cm), so 30° of tilt or more = the full corner, less = part-way, straight at goal or no stick = the centre.
+- **Accuracy:** new `ShotErrorScale` (`Kicking|Tuning`, **0.25**) multiplies the random direction and height error for human shots (`SteadyShot`, called from `PrepPassAccuracy`). 0 = perfect, 1 = the old error. AI shots are unchanged.
+- **Curl:** `K_Curl[FinesseShot]` 320 → **500**; `BP_Football.MaxMagnusAccel` 2200 → **6000** (the old cap would have cut the extra spin). Applies to AI finesse shots too.
+  - `LimitCurl`: launch offset uses asin (exact for big bends; atan missed) and caps bend/distance at 0.55 (about 33° offset).
+  - `CurvePath`: the height solve uses the longer curved path (0.6 is an empirical literal).
+  - `AttackGoalYaw`: curl side is worked out from the goal being attacked. Before, with the stick straight up/down it could pick the other goal and bend the wrong way.
+  - `SquareCurl`: if the line to the target is more than 20° off straight, the ball bends back towards goal. Bending outwards made it run along the goal line.
+- **Verified in PIE** (`Dev/BP_ShotAimTestDriver`, `shortcut:` dev only; needs `bSkipMenu` + `bPractice`; removes the other players, so no keeper). Final run, 24 shots at power 0.35, 20 m out, centre and 15 m wide, both goals: all 22 that reached the line went to the chosen side, 21 on target, 1 wide, 2 bounced back before the line (probably the post). Bulge about 3.0 m from the centre, 3.4–4.0 m from wide (was about 2 m by calculation). 0 errors; also 60 s of a normal match with 0 errors.
+- **Not verified:** real gamepad, against a keeper (corners are now easier, so goals may go up), sprinting shots, other power levels, one-touch finesse, chips.
+
+### Throw-ins with a chosen receiver (2026-12-23, user request)
+- **Rule:** ball over a touchline → the team that did not touch it last throws. The team is decided when the ball goes out (`GameMode.NoteOut` → `ThrowTeam`), because players can still touch the dead ball during `RestartDelay`. Corners and goal kicks now use the same value.
+- **Setup (`GameMode.ThrowIn`, uses `NearestFree`):** the nearest outfield player stands on the line with the ball overhead. The next four nearest teammates go to slots: down the line (11 m, 2.5 m in), square (7 m in), back (9 m, 5 m in), long inside (9 m, 14 m in). Slots mirror near the goal line. Opponents mark three of them; the back option is free. Anyone else within 2.5 m is moved away (law: 2 m).
+- **Choosing (`BP_FootballPlayer.ThrowSteer`, called from `RestartSteer` while `Ball.ThrowHeld`):** the stick picks the teammate closest to that direction within `ThrowMaxDist` (2500 cm, `Restart`). His control ring is shown (`ShowRing`). Releasing any kick button throws. AI throwers pick a random direction ±70° and throw after 1.5 s.
+- **Throw (`DoThrow`):** `KickBall` at `ThrowLoft` 22°, speed solved to arrive about 95 cm high; the receiver auto-receives and control switches to him. Button power does not matter.
+- **Camera (`BP_BroadcastCamera.ThrowView`):** behind the thrower, `ThrowBack` 1400, `ThrowHeight` 1100, `ThrowFOV` 75 (`Camera|Restart`). `RestartView` puts the normal lens back every tick.
+- **Pose:** `ABP_FootballPlayer.ThrowPose` swings both arms overhead and lets them fall after the release.
+- **Bugs fixed on the way (all restarts):** a player who had picked up the dead ball could still kick it after the restart was set (`GameMode.SettlePlayers` now clears possession, queued kicks and wind-ups first). `CheckBall` ignores a held ball (it called a second throw-in one frame after setup).
+- **Verified in PIE** (`Dev/BP_ThrowInTestDriver`, `shortcut:` dev only; drop in the level, tick `bSkipMenu`, grep `THROWTEST`): last two full runs = 16 throw-ins, right team every time, no doubles, 0 errors. 12 blue throws all went to the chosen man: he controlled 10, the other 2 were still loose when the case ended. Stick and Pass went through `HandleMove` / `KickButtonPressed`. Goal kick and corner still work.
+- **Not verified:** a real gamepad, a throw-in from natural play, how the camera looks from the −Y touchline.
+- `shortcut:` players are placed instantly and stand still until the throw (like corners); AI throws don't look for the unmarked man; no foul throws, no "thrower can't touch it twice", no ban on scoring directly.
+
+### Sprint: smaller punt, player always follows the ball (2026-12-23, user request)
+- **Why:** pressing sprint called `KnockOn` with `KnockOnGap` 350 cm, beyond `LoseDistance` (260), and `UpdateSteering` only followed the ball when the stick was within `TurnTouchAngle` of it. Turning 90° right after the punt left the ball behind (reproduced: 13.9 m away, no touch).
+- **Punt:** `KnockOnGap` 350 → 130 cm, `KnockOnTouchLock` 0.4 → 0.25 s (defaults, template, 21 placed players). Supersedes the older values in the knock-on section.
+- **Follow (`BPC_BallControl.UpdateSteering`):** with the ball, stick held, and sprinting (sprint held or faster than `JogSpeed`), a ball more than `TurnTouchReach` (90 cm) from the player's centre always steers him to it, whatever the stick says. Inside that range the stick is obeyed and the turn touch takes the ball that way. A shorter threshold (35 cm from the foot) was tried: he chased instead of turning and lost the ball on 180° turns.
+- Applies to AI players too. Jogging is unchanged. Tackles and shoulder challenges can still take the ball.
+- **Verified in PIE** (`Dev/BP_TouchTestDriver`, new `sp45/90/180` phases, early = 0.15 s after the punt, late = 1.3 s; other players parked): 3 runs × 5 turns, never lost, ball max 114 cm away. Dribble regression lost=2 (deliberate pass and tackle), sprint max 82–87 cm (was 136–145).
+- **Not verified:** gamepad feel, sprinting under pressure from real opponents.
+
+### Touch-only ball control (2026-12-23, user request)
+**Rule: a player may only affect the ball through a touch (a single impulse via `BPC_BallControl.ApplyTouch`). Never add a per-frame force or pull on the ball.** Between touches it is free physics.
+- **Why:** a ball received at chest height floated in front of the chest. `ApplyLeash` pulled it along with the player every frame at any height, and `ControlTouch` popped it upwards. The leash was also active in 40–100% of samples during normal dribbling.
+- **Removed from use:** `ApplyLeash`, `ApplyAssist`, `StrafeHold`. Nothing calls them now; they are kept only until the new feel is confirmed by hand, then delete them with `LeashStiffness/Damping/MaxAccel`, `Assist*` and `StrafeHoldGain/MaxAccel`. `LeashSlack/Behind/Lateral` and `LeashQualityLoose` are still used (by `CorrectTouch`). Older notes about the control zone being a continuous pull are superseded.
+- **`CorrectTouch`** (after `TryDribbleTouch` in `UpdatePossession`): one touch back towards the foot when the ball is outside the control zone and not already coming back, or is dropping (< −100 cm/s) below `ControlMaxHeight` (foot cushion). Needs the ball within `CorrectReach` of the player's centre. Not used after a heavy first touch (quality ≤ `LeashQualityLoose`), so bad touches still run away.
+- **`StrafeTouch`:** the same for strafe dribbling, one touch per `StrafeTouchInterval` (0.3 → 0.2 s).
+- **`TouchBallTo`:** shared helper; velocity = player velocity × scale + (target − ball) / `CorrectTime`, capped at `CorrectMaxSpeed`.
+- **`ControlTouch`:** upward pop and forward push both fade with height (full at `AerialTouchHeight`, no pop and 40 cm/s push from 90 cm up), so a chest ball drops at the feet. A quarter of the gap when the stick is released. `shortcut:` the 90 cm and 40 cm/s are hard-coded; make them tunable if chest control needs per-player skill.
+- **Tuning (`BallControl|Tuning`, on the defaults, template and 21 placed players):** `CorrectReach` 110 cm, `CorrectSlack` 15 cm, `CorrectInterval` 0.12 s, `CorrectTime` 0.25 s, `CorrectMaxSpeed` 450 cm/s, `CorrectStopScale` 0.55.
+- **Verified in PIE:** `BP_DribbleTestDriver` with other players parked: lost=2 (the deliberate pass and tackle), 0% continuous pull, average ball distance similar to before. New rig **`Dev/BP_TouchTestDriver`** (`shortcut:` dev only; drop in the level, tick `bSkipMenu`, grep `TOUCHTEST`): chest standing / chest from a pass / chest while running / knee all go control touch → free drop → foot touches, never lost; strafe left/right/back/stop max 102 cm, never lost. 25 s of normal match: 7 kicks, 40 touches, 0 errors.
+- **Test notes:** opponents take the ball in the dribble rig (tackle or shoulder), so park them or it looks like a control loss. Do not `set_properties` on the human player *actor* in PIE: it rebuilds the actor and its components.
+- **Not verified:** gamepad feel, and dribbling in tight spaces against real opponents (the ball is now easier to win between touches).
+
+### Pass power adds pace (2026-12-23)
+- **Why:** passes felt slow. Pace came only from distance, so holding the bar picked a further teammate but never hit the ball harder.
+- **Where:** `BPC_Kicking.ComputeLaunchSpeed`. Arrival speed of targeted ground passes (ShortPass, ThroughBall) = the old distance-based value + `PassPowerPace` (8 m/s, `Kicking|Tuning`) × p, where p = `QueuedPower` mapped from `MinChargePower`..1 to 0..1. Through balls get half, so the ball does not outrun the runner. A tap is unchanged. An old orphan copy of the logic in that graph was removed.
+- **Not affected:** driven, lofted and long passes, crosses and shots. The receiver choice is unchanged. AI passes use the same formula (0.3 power = about +1.4 m/s).
+- Set on the CDO, the `Kicking_GEN_VARIABLE` template and placed players `C_0`–`C_20`.
+- **Verified in PIE** (scripted, near-static receiver, no opponents near):
+
+  | Pass | Power | Launch | Time to receiver | First touch quality |
+  |---|---|---|---|---|
+  | Short, 15 m | 0.15 (tap) | 12.0 m/s | not timed | 0.59 |
+  | Short, 15 m | 0.55 | 15.5 m/s | 0.97 s | 0.48 |
+  | Short, 15 m | 1.0 | 19.7 m/s | 0.73 s | 0.33 |
+  | Short, 30 m | 0.15 (tap) | 15.9 m/s | 2.05 s | 0.59 |
+  | Short, 30 m | 0.55 | 18.8 m/s | 1.66 s | 0.48 |
+  | Short, 30 m | 1.0 | 24.0 m/s | 1.23 s | 0.32 |
+  | Short, 7 m | 1.0 | 18.4 m/s | 0.21 s | 0.32 |
+  | Through, 15 m | 0.15 (tap) | 12.3 m/s | 1.05 s | 0.57 |
+  | Through, 15 m | 1.0 | 13.4 m/s | 0.84 s | 0.52 |
+
+  All were still controlled 0.5 s after the first touch, except the 15 m tap, which was only checked once.
+- **Not verified:** gamepad feel, and a full-power through ball to a sprinting runner.
+
 ### Pass power picks the receiver: tap = nearest, hold = furthest (2026-12-14)
 - **Where:** `BPC_Kicking.AssistPass`, rewritten. Applies to ShortPass (A), LongPass (A + lift) and LoftedPass (X), only when the passer is player-controlled. AI passers always behave as a tap, i.e. nearest, which was the old behaviour. ThroughBall keeps the old "closest in cone" scoring and leads the runner.
 - **How:**
@@ -959,7 +1025,7 @@ List each system here: what it does, where it lives, what it talks to.
 - **Not verified:** arcs below 20° (none rolled), gamepad feel, and longer passes (40 m+) at low arcs.
 - `shortcut:` the 0.45–1 range is two literals on the RandomFloatInRange node in `ExecuteKick`.
 
-### PES-style shot direction: the stick picks the side of the goal (2026-12-18, supersedes the "stick ray" shot aim for human shooters)
+### PES-style shot direction: the stick picks the side of the goal (2026-12-18; the side rule was replaced 2026-12-23; supersedes the "stick ray" shot aim for human shooters)
 - **Why:** the old aim followed the stick's line to the goal line. From 20 m the corner is only about 9° off the goal direction, so pushing up or down (left or right of goal on the side-on camera) sent the shot into space. In PES 2021 the stick only chooses where in the goal the shot goes.
 - **Where:** `BPC_Kicking.ResolvePassAim`, the shot branch (Shot, PowerShot, FinesseShot, ChipShot). Only for **player-controlled** shooters (`IsPlayerControlled`); AI shooters keep the old ray logic, so their far-post aim is unchanged.
   - **Goal:** always the goal your team attacks (team 0 → +X, team 1 → −X, via `TeamId` and the goal's x sign). Aiming backwards or sideways still shoots at that goal.
@@ -1669,7 +1735,7 @@ Recommended order (assessment 2026-12-04):
   - Blue rarely reaches the final third (4–7%).
   - There's no half-time, full-time or switching ends, and the clock never stops.
   - Players aren't kept inside the pitch boundary: a pawn that runs off the world is destroyed by KillZ.
-  - Throw-ins are only a placed ball; there's no taker logic. (Goal kicks have a taker since 2026-12-21, see below.)
+  - ~~Throw-ins are only a placed ball; there's no taker logic.~~ (done 2026-12-23, see "Throw-ins with a chosen receiver") (Goal kicks have a taker since 2026-12-21, see below.)
 
 ### You always control your team's ball carrier (2026-12-21)
 - **`BP_FootballPlayerController.SwitchToCarrier`** (every Tick, right after `CheckAutoSwitch`): if any `BP_FootballPlayer` other than the controlled one has `BallControl.bHasBall` and is on your team (`SameTeam`), `SwitchTo` him. Covers interceptions, tackles, loose balls, deflections and keeper pick-ups, not only passes with a `LockTarget`. Gated by `bAutoSwitchOnPass` (so dev rigs that call `DisableAutoSwitch` are unaffected).
