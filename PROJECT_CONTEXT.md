@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-23 (shot aiming by stick up/down, steadier shots, bigger curl; throw-ins with a chosen receiver; pass power adds pace; touch-only ball control; smaller sprint punt)_
+_Last updated: 2026-12-27 (Database & Game Setup screen, Load Career picks a saved club, narrower pass cones, hold X for a long ball, predictive ball touches, weighted turning and braking; earlier: shot aiming by stick up/down, steadier shots, bigger curl; throw-ins with a chosen receiver; pass power adds pace; touch-only ball control; smaller sprint punt)_
 
 ---
 
@@ -775,6 +775,53 @@ List each system here: what it does, where it lives, what it talks to.
   - whether the dribble regression baseline still holds.
 - `shortcut:` there's **no slide animation** (the player glides upright; `SlideAlpha` is computed but nothing reads it). There are also no fouls, no tackle "from behind" penalty, no physical knock-down, and AI players never slide or shoulder on purpose: the contest is automatic when close. Uses `RandomFloat`, so it must run server-only for multiplayer.
 
+### Predictive touches and weighted movement (2026-12-27, gameplay overhaul stages 1–3)
+**Why:** the ball fell behind the player. Measured per frame (after physics): 26% of frames behind when releasing the stick at a sprint, 39% in a 180° turn, and in one of two runs 4% of a straight sprint.
+**Root cause:** touches were aimed at where the player *is*, not where he *will be*.
+- `CorrectTouch` knocked a ball that was slightly too far ahead backwards, mid-run, and the player ran over it.
+- No touch allowed for the player speeding up or braking.
+- Settle and `StopTurn` touches slowed the ball at once, while the player needed up to about 2 m to brake.
+- Not the cause: friction. `RollingResistance` 450 against `BallRollDecel` 260 is a deliberate calibration.
+
+**Ball (`BPC_BallControl`). The touch-only rule still holds: single impulses, no continuous pull.**
+- `GetTouchPushSpeed` (used by dribble, first touch, trap, settle): push = gap/T + ½(player acceleration + ball deceleration)·T, so the ball is at foot + lead when the next touch is due (T = `TouchInterval`). It can only go below player speed when he is slowing down.
+- `UpdateTouchTiming`: `TouchInterval` runs from `TouchIntervalSlow` (0.4 s, walk) to `TouchIntervalFast` (0.3 s, sprint). **Do not tune `TouchInterval` itself: it is overwritten every frame.**
+- `CorrectTouch`: only pulls back a ball that is too far ahead when he is braking or has no stick input. `TouchBallTo` also allows for acceleration.
+- `SettleTouch` (replaces ball speed × `StopTouchFactor`, which is now unused): the ball paces the braking player.
+- `BrakeTurn`: on a reversal above `SharpTurnPivotSpeed` he brakes with the ball at his feet, then turns it.
+- Values: `LeadDistanceJog` 16→28, `LeadDistanceSprint` 25→40, `LeashBehind` 10→45, `CorrectStopScale` 0.55→0.9.
+
+**Movement (`BP_FootballPlayer`)**
+- `SpeedRate`: the only place that decides how fast speed changes. `UpdateSpeed` and the ball prediction both read it, so change it there only. Sprint acceleration fades towards top speed (`SprintAccelFade` 0.6). Easing off with the stick held uses `EaseDeceleration` 450; releasing the stick still uses `Deceleration` 900.
+- `UpdateDirection`: turning eases in (`TurnEaseSpeed` 14) and out (`TurnEaseAngle` 35°).
+- Momentum with the ball is back on: `MomentumGripWithBall` 8→5, `MomentumMaxAccelWithBall` 8000→3500. `TurnRateSlow` 450→400. `SharpTurnAngleSprint` 75→60 (now instance-editable), so a 90° cut at sprint should always plant.
+- All values are on the defaults, the template (ball) and the 21 placed players.
+
+**Verified in PIE (scripted, about 75 fps)**
+
+| | Before | After |
+|---|---|---|
+| Ball behind, walk / jog / sprint / slowing / hard stop | 0–4% (varied by run) | 0% in 4 runs |
+| Ball behind, releasing at a sprint | 26% (to −44 cm) | 0% (closest 37 cm ahead) |
+| Ball behind, 180° from standing | 39% | 12% (stepping over the ball) |
+| Closest the ball gets while sprinting | −11 to 30 cm | 44 cm (final code, 2 sprints) |
+| Full-sprint 180°: furthest the ball gets | 114 cm (2026-12-23) | 58 cm |
+| Jog 90° / standing 180° turn time | ~0.25 / ~0.42 s | ~0.35 / ~0.55 s |
+
+- Dribble regression lost=2 (deliberate pass and tackle). `BP_TouchTestDriver`: chest, knee and strafe control still work; no loss in any sprint turn. 44 s of AI 11v11: no stalls. 0 runtime errors.
+- `BP_DribbleTestDriver` now logs `DRIBOFF` every frame: `fwd` = cm in front of the player (negative = behind), `lat` = sideways. **Judge the ball position by `fwd`, not `d`.** In Practice, set `PracticeSpotX` to −4000 for this rig, or the GameMode teleports the player mid-test (restore 3150).
+- **Not verified:** gamepad feel, how it looks on screen, low frame rates, high/low attributes, the sprint 90° cut after the `SharpTurnAngleSprint` change, pass completion or balance over a full match.
+
+**Overhaul: what is left**
+1. **Gamepad playtest (user)** before more tuning.
+2. Stage 4: walk/jog/sprint already differ in distance and rhythm, but there is no separate close-control state. No stamina exists.
+3. Stage 5: first touch still ignores body angle, weak foot, own speed and pressure on arrival. Passing not changed in this pass.
+4. Stage 6: attributes already scale speed, turning, touch length and error; not re-tested here. Contact not changed.
+5. Tuning is still copied onto 21 placed players. Move it to one data asset (GAMEPLAY_AUDIT §3.2) before adding much more.
+6. Debug display: `bShowDebug` exists; predicted ball position, touch interval and attributes are not shown.
+7. **Animation is the limit.** Only stock Mannequin walk/jog/idle clips. Needed: sprint, start, stop, plant-and-turn 90/180, dribble touches (left/right, walk/jog/sprint), shield, strafe/backpedal, receive, pass, shot, tackle, header. Touches cannot follow the real stride until those exist.
+8. Multiplayer: nothing is replicated and it was not tested. The new logic is plain per-touch impulses that a server can own (Phase 6).
+
 ### Heavier turning and momentum (2026-12-15, user: "turning on a sixpence")
 - **Tuning changes** (`Movement|Tuning`; set on the defaults and all 19 placed players; AI and human players share them):
 
@@ -967,6 +1014,17 @@ List each system here: what it does, where it lives, what it talks to.
 - **Test notes:** opponents take the ball in the dribble rig (tackle or shoulder), so park them or it looks like a control loss. Do not `set_properties` on the human player *actor* in PIE: it rebuilds the actor and its components.
 - **Not verified:** gamepad feel, and dribbling in tight spaces against real opponents (the ball is now easier to win between touches).
 
+### Narrower pass cones, and hold X for the furthest player (2026-12-27, user request)
+**Controller: the user plays on an Xbox pad. A = ground pass, X = lofted pass, B = shot.**
+- **Cones** (`BPC_Kicking.PassCone`, called once per pass by `AssistPass`): a tap uses `PassConeTap` 30° (was 45°), a full hold `PassConeAngle` 12° (was 20°), blended by power. `LoftedPass` keeps 20° at full power, because a long ball needs room to find a far player. Crosses keep the old 45→20°.
+- **Nobody in the cone:** now picks the lowest `angle° + distance m × PassDistWeight (0.5)`, so closest to the aim. Before, a player 7 m away at 80° beat one 20 m away at 35°. Crosses keep the old rule.
+- **Hold X** (`ReleasePower`, called by `ReleaseCharge`): a `LoftedPass` held for `LongBallHoldTime` (0.3 s) or longer is queued at full power, so it goes to the furthest teammate in the 20° cone. There are no in-between distances on X any more: under 0.3 s goes to the nearer players. In the crossing zone X is still a cross.
+- **Distance error:** `PrepPassAccuracy` now scales `RandC` (speed error) by `LockedPassErrorScale` too. Before, only direction and loft were scaled. Applies to AI passes as well.
+- New variables are on the defaults, the template and the 21 placed players. Setting both in one call right after adding them left 0 on the placed players, so read back.
+- **Verified in PIE** with `Dev/BP_PassAimTestDriver` (`shortcut:` dev only, not in the level; needs `bSkipMenu` true): 6 of 6 cases chose the expected player and he controlled the ball. X was tested through `BeginCharge`/`ReleaseCharge`. Ten 44–52 m long balls landed within 2.2 m of the target distance. 0 runtime errors, also in about 45 s of AI 11v11.
+- **Open: receiving very long balls.** When the receiver has to move, he often reaches the drop point late; the ball goes over him or bounces off his body (gathered in 2 of 6 in the last rig run). `UpdateAutoReceive` ignores air drag, and `TryReceive` will not take an approaching ball above `ReceiveMeetZ` + 15 cm. Not known whether the heavier movement from the same day adds to it.
+- **Not verified:** gamepad feel, AI pass completion over a full match.
+
 ### Pass power adds pace (2026-12-23)
 - **Why:** passes felt slow. Pace came only from distance, so holding the bar picked a further teammate but never hit the ball harder.
 - **Where:** `BPC_Kicking.ComputeLaunchSpeed`. Arrival speed of targeted ground passes (ShortPass, ThroughBall) = the old distance-based value + `PassPowerPace` (8 m/s, `Kicking|Tuning`) × p, where p = `QueuedPower` mapped from `MinChargePower`..1 to 0..1. Through balls get half, so the ball does not outrun the runner. A tap is unchanged. An old orphan copy of the logic in that graph was removed.
@@ -989,7 +1047,7 @@ List each system here: what it does, where it lives, what it talks to.
   All were still controlled 0.5 s after the first touch, except the 15 m tap, which was only checked once.
 - **Not verified:** gamepad feel, and a full-power through ball to a sprinting runner.
 
-### Pass power picks the receiver: tap = nearest, hold = furthest (2026-12-14)
+### Pass power picks the receiver: tap = nearest, hold = furthest (2026-12-14; cone sizes, fallback and X hold superseded 2026-12-27)
 - **Where:** `BPC_Kicking.AssistPass`, rewritten. Applies to ShortPass (A), LongPass (A + lift) and LoftedPass (X), only when the passer is player-controlled. AI passers always behave as a tap, i.e. nearest, which was the old behaviour. ThroughBall keeps the old "closest in cone" scoring and leads the runner.
 - **How:**
   1. **First loop:** finds the nearest (`PassConeNear`) and furthest (`PassConeFar`) teammate inside the `PassConeAngle` (20°) stick cone, using the same filters as before: same team, not the passer, between 1.5 m and `K_MaxDist` × 300 cm.
@@ -1409,7 +1467,7 @@ Locked lofted passes no longer always arrive at the feet. Each one rolls a heigh
     - **Verified in PIE** (temporary BeginPlay → `ConfirmSelection` hook, removed afterwards): Exhibition Match → log `LoadMap: L_FootballPitch_1?Match`; Club Career → stayed on the menu, `Notice` = "Club Career  -  coming soon"; Exit Game → PIE ended itself. No runtime errors. **Not verified:** real key/pad/mouse presses (no input simulation).
   - **2026-12-20: sub-menus for Club Career and Online Club** (same HUD, same level; a list of buttons doesn't need its own level).
     - Club Career opens **New Career / Load Career / Back**; Online Club opens **Host Online Career / Join Online Career / Back** (changed 2026-12-20). Each has a yellow heading ("CLUB CAREER" / "ONLINE CLUB") under the title.
-    - Each sub-menu is three class-default arrays like the main menu: `ClubItems`/`ClubLevels`/`ClubOptions` and `OnlineItems`/`OnlineLevels`/`OnlineOptions`. New and Load Career have empty levels (coming soon); Back has `BACK`.
+    - Each sub-menu is three class-default arrays like the main menu: `ClubItems`/`ClubLevels`/`ClubOptions` and `OnlineItems`/`OnlineLevels`/`OnlineOptions`. New Career opens `SUB_NEWCAREER`; **Load Career opens the saved-club picker since 2026-12-27** (`ClubLevels[1]` = `L_CreateClub`, `ClubOptions[1]` = `PickClub`, the same screen as Use Previously Created Club; its heading is now "CHOOSE YOUR CLUB"). `shortcut:` it loads a club, not career progress, because no career save exists yet; give it its own list once careers are saved. Verified in PIE (temporary hooks and test save removed): Load Career → list of 2 saved clubs → pick → YOUR CAREER CLUB with that club loaded. **Not verified:** real key/mouse/pad presses. Back has `BACK`.
     - Keywords in any `*Levels` slot: `SUB_CLUB`, `SUB_ONLINE` (open that sub-menu), `BACK` (return to the main menu, highlight restored to the button you came from), `QUIT`, or a level name.
     - Functions: `OpenSubMenu(Items, Levels, Options, Title)` saves the main lists into `MainItems`/`MainLevels`/`MainOptions`/`MainSelected` (only on first entry, `bInSubMenu`) and swaps in the sub-menu; `CloseSubMenu` restores them. `DrawSubTitle(X, H)` draws `MenuTitle`, called in `ReceiveDrawHUD` right after the title.
     - `shortcut:` one sub-menu level deep, and each new sub-menu needs its own three arrays + one keyword branch in `ConfirmSelection`. Gamepad B / Escape doesn't go back yet (use the Back button). Move to UMG when menus grow.
@@ -1446,6 +1504,12 @@ Locked lofted passes no longer always arrive at the feet. Each one rolls a heigh
       - Menu: Creation Zone → Edit Club = `L_CreateClub` + option `EditClub`; New Career → Use Previously Created Club = `L_CreateClub` + option `PickClub`. Back/Esc: page 5 → main menu; Edit page 3 → page 5; Pick page 4 → page 5. "Create Another Club" clears `Mode`/`EditIndex`.
       - Page 4 headings: CLUB CREATED! / CLUB UPDATED! / YOUR CAREER CLUB (Pick mode says career mode isn't built yet).
       - Verified in PIE (temporary InitMode hooks, removed; test save deleted): create → `Clubs.sav` written, page 4, `EditIndex` 0; `OpenLevel L_CreateClub?EditClub` → Mode Edit, `PickClub(0)` restored Kent/South (CountyIdx 67), rename + Create overwrote (still 1 club); `?PickClub` → page 5 screenshot ("Test United (TRV)" + Back) and pick → page 4 "YOUR CAREER CLUB" screenshot. **Not verified:** real clicks/keys on page 5, more than 10 clubs (list scrolls via DoList MaxRows 10), the real menu buttons (arrays set, same pattern as Create Club).
+    - **Database & Game Setup (page 6, 2026-12-27):** a button on YOUR CAREER CLUB (Pick mode only: Load Career / Use Previously Created Club) opens `PageSetup`. 14 choice rows, then SAVE SETUP / Reset to Recommended / Back.
+      - Data on `BP_CreateClubHUD` defaults, one entry per row and all four in the same order: `SetupLabels`, `SetupOptions` ("|"-separated), `SetupDefaults` (must match an option exactly), `SetupHelp` ("|" = new line). Rows: database size, leagues loaded, other matches, include my created clubs / start date, match length, difficulty, budget, first window, player attributes, board, injuries, currency, autosave. The DATABASE / GAME SETUP gap is after row 4 (`SplitRow` in `PageSetup`).
+      - Functions: `OpenSetup` (loads the club's saved setup, or the defaults), `CycleSetup(Idx, Dir)`, `SaveSetup`, `PageSetup`. `GoBack` page 6 -> page 4. Leaving without SAVE SETUP drops the changes (the page shows whether they are saved).
+      - Saved per club in the new `SG_Clubs.Setups` array (same slot "Clubs", same index as `Clubs`; one setup = its values joined with `|`). Old saves still load. `shortcut:` if the number of rows changes, a club's saved setup falls back to the defaults; if rows are only reordered, old setups load into the wrong rows. Move to a struct + version number with the club data.
+      - **The choices are only stored: nothing in the game reads them yet** (the page says so). Career mode has to use them. If clubs can ever be deleted, remove the same index from `Setups`.
+      - Verified in PIE (temporary hook, removed; the user's save restored): options change and wrap both ways, save -> reload gives the same values, they survive a new play session, Back -> page 4, screenshots of both pages. **Not verified:** real key/mouse/pad presses, Reset to Recommended.
       - Next: a Game Instance to carry the chosen club into an actual career.
     - Verified in PIE: screenshots of all 5 pages (map highlights correct for North and for South→Midlands & South); typing via a temporary hook (H, A, Space, B, Backspace, 1, Num 9 → "Ha 19"; "A" refused in the year field; "3" refused in the short name); validation (short name of 1 letter refused, year 1789 refused, valid data → page 4); main menu Creation Zone → Create Club loads `L_CreateClub?Editor` with the new HUD on page 0. Hooks removed. **Not verified:** real keyboard/mouse/pad presses, Shift, non-UK keyboard layouts, and the Escape/back keys.
     - County map verified in PIE (2026-12-20): screenshots of page 1 (South highlight), page 2 South with Kent selected (list scrolled, `ListTop` 6) and page 2 North with Highland selected; temporary hook: `CountyAt` at Kent's centre returned Kent (67) in both the zoomed South view and the full map, and a sea point returned −1. Hook removed. **Not verified:** a real mouse click or hover on a county (the PIE window had no focus to move the pointer), the mouse wheel, and very small counties (Rutland, Tyne and Wear, Glasgow, Dundee) being easy enough to click at 1080p.
