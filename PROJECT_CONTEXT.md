@@ -2,7 +2,7 @@
 
 This is the source of truth for the project. Read it at the start of every session and update it whenever something significant changes.
 
-_Last updated: 2026-12-27 (Database & Game Setup screen, Load Career picks a saved club, narrower pass cones, hold X for a long ball, predictive ball touches, weighted turning and braking; earlier: shot aiming by stick up/down, steadier shots, bigger curl; throw-ins with a chosen receiver; pass power adds pace; touch-only ball control; smaller sprint punt)_
+_Last updated: 2026-12-27 (Loose balls: the player runs to a predicted meeting point and overrides the stick; Passing and receiving step 1: receivers run to a predicted meeting point, safer target choice, passing debug view; Database & Game Setup screen, Load Career picks a saved club, narrower pass cones, hold X for a long ball, predictive ball touches, weighted turning and braking; earlier: shot aiming by stick up/down, steadier shots, bigger curl; throw-ins with a chosen receiver; pass power adds pace; touch-only ball control; smaller sprint punt)_
 
 ---
 
@@ -131,7 +131,7 @@ List each system here: what it does, where it lives, what it talks to.
     - It multiplies by `TurnLeadScale` (0.5) when the stick is 60° or more away from the facing direction.
     - It multiplies by `PressureLeadScale` (0.5) when another pawn is within `PressureMinRadius` (1 m), easing back to full at `PressureRadius` (3 m).
   - `UpdatePressure` runs after `SenseBall` every frame and stores `NearestOpponentDist`.
-  - `shortcut:` "opponent" means *any* other pawn, including teammates, and it scans every pawn each frame. Once Phase 4 has teams, switch to opponents only and use a cheaper lookup.
+  - It only counts opponents, and only runs near the ball (see "Match frame rate").
   - Ball distance from the player's centre, same scripted test, old → new (average / maximum, cm):
 
     | Move | Old | New |
@@ -371,7 +371,7 @@ List each system here: what it does, where it lives, what it talks to.
     - `K_ArriveSpeed`: ShortPass 6 → 9 m/s, ThroughBall 1.5 → 3 m/s, so the ball leaves the foot faster. `K_MinDist`: ShortPass and ThroughBall 10 → 14 m, for passes with no target.
     - These values are set on both the `BPC_Kicking` defaults and the `Kicking` component in `BP_FootballPlayer`.
     - **Verified in PIE (scripted, minimum power 0.15, static receivers):** 12, 19, 25 and 35 m passes all reached the receiver. Launch speeds were 12, 15 and 18 m/s, arriving at about 10 m/s. 0° passes and the through ball were collected. 20°-off and 25/35 m passes went about 1 m wide (assist and accuracy, unchanged) and were not collected by the static receiver. 0 errors.
-- **Smart receiver choice: passing lanes, marking, stick strength, better lead (2026-12-13, `BPC_Kicking.AssistPass` + new `PassLaneRisk`):**
+- **(`PassLaneRisk` rewritten 2026-12-27, see "Passing and receiving overhaul")** **Smart receiver choice: passing lanes, marking, stick strength, better lead (2026-12-13, `BPC_Kicking.AssistPass` + new `PassLaneRisk`):**
   - **Why:** the full lock-on picked the receiver by angle and distance only. It ignored defenders, treated a neutral stick like a full one, and under-led runners: the lead used a fixed 8 m/s ball speed and the runner's *current* distance, capped at 1.5 s.
   - **Score per candidate (lowest wins):** `angle × Lerp(PassNeutralAngleWeight 0.35, 1, stick strength) + distance m × PassDistWeight + PassLaneRisk`.
     - Stick strength is the length of `MoveInput`. With a neutral stick, the aim falls back to running direction or facing as before, but angle matters only 35% as much, so distance and safety count more.
@@ -415,7 +415,7 @@ List each system here: what it does, where it lives, what it talks to.
     - The pass is aimed **straight at the chosen player's current position**. `LockYaw` = target yaw, with no partial assist; the existing receiver auto-run brings him onto the ball.
     - **ThroughBall** still leads the runner (single-step lead, `PassLeadTime` cap).
     - Distance logic (`LockDist`) and `LockedPassErrorScale` 0 are unchanged.
-  - **No longer used** (kept for when opponents exist): `PassLaneRisk`, `PassLane*`, `PassMark*`, `PassNeutralAngleWeight`, `PassAssistStrength`. `PassAssistW` is now just 1 when locked and 0 when not.
+  - (`PassLaneRisk`, `PassLane*` and `PassMark*` are in use again since 2026-12-27.) **No longer used:** `PassNeutralAngleWeight`, `PassAssistStrength`. `PassAssistW` is now just 1 when locked and 0 when not.
   - **Verified in PIE** (scripted queue from the human, teammates moving after a teleport, one case per PIE session):
     - Short, 0° at a 26 m player with another 4° off at 6 m → the 6 m player, aim error 1.6°, received.
     - Short, 12° off → the closest in-cone player (10°, 20 m), aim error 0.3°, received.
@@ -1022,7 +1022,7 @@ List each system here: what it does, where it lives, what it talks to.
 - **Distance error:** `PrepPassAccuracy` now scales `RandC` (speed error) by `LockedPassErrorScale` too. Before, only direction and loft were scaled. Applies to AI passes as well.
 - New variables are on the defaults, the template and the 21 placed players. Setting both in one call right after adding them left 0 on the placed players, so read back.
 - **Verified in PIE** with `Dev/BP_PassAimTestDriver` (`shortcut:` dev only, not in the level; needs `bSkipMenu` true): 6 of 6 cases chose the expected player and he controlled the ball. X was tested through `BeginCharge`/`ReleaseCharge`. Ten 44–52 m long balls landed within 2.2 m of the target distance. 0 runtime errors, also in about 45 s of AI 11v11.
-- **Open: receiving very long balls.** When the receiver has to move, he often reaches the drop point late; the ball goes over him or bounces off his body (gathered in 2 of 6 in the last rig run). `UpdateAutoReceive` ignores air drag, and `TryReceive` will not take an approaching ball above `ReceiveMeetZ` + 15 cm. Not known whether the heavier movement from the same day adds to it.
+- **Open: receiving very long balls (partly superseded by "Passing and receiving overhaul, step 1").** When the receiver has to move, he often reaches the drop point late; the ball goes over him or bounces off his body (gathered in 2 of 6 in the last rig run). `UpdateAutoReceive` ignores air drag, and `TryReceive` will not take an approaching ball above `ReceiveMeetZ` + 15 cm. Not known whether the heavier movement from the same day adds to it.
 - **Not verified:** gamepad feel, AI pass completion over a full match.
 
 ### Pass power adds pace (2026-12-23)
@@ -1269,6 +1269,7 @@ Applies to short passes (A), long passes (A + lift) and lofted passes (X) that h
   - An interception still stops the run, because the "held by another player" check ends it.
 
 ### Human player auto-runs to a loose ball (2026-12-22, user request)
+> **Replaced on 2026-12-27** by "Loose balls: automatic interception" at the end of this file. The notes below describe the old version.
 - **Why:** you kept running past loose balls when you misjudged them.
 - **Where:** `BP_FootballPlayerController.ChaseLooseBall`, called every Tick right after `SwitchToCarrier`. It calls `BPC_BallControl.StartLooseChase` on the controlled player, which is the existing auto-receive run (`bAutoReceive`) plus a new flag `bLooseChase`. `StartAutoReceive` (passes) clears that flag.
 - **Starts when all of these are true:** `bAutoSwitchOnPass` is on (dev rigs that disable auto-switch are unaffected), nobody has the ball, you aren't already auto-receiving, the GameMode isn't in `bRestartPending`, the ball has no `RestartTaker` (so no chasing a corner or goal kick being set up), the ball is within `LooseChaseRadius` (2000 cm, Switch|Tuning on the controller), and the ball isn't running away faster than 1.1 × your sprint speed (so you don't chase your own shot; you do chase it once it slows or comes back).
@@ -1278,6 +1279,7 @@ Applies to short passes (A), long passes (A + lift) and lofted passes (X) that h
 - `shortcut:` the stick is ignored for *movement* during the chase (same as pass receiving), so you can't run away from a loose ball within 20 m. If that feels bad, let a strong stick input away from the ball cancel it.
 
 ### Stick-directed arrival on a loose ball / incoming pass (2026-12-22, user request)
+> **Partly replaced on 2026-12-27:** arrival braking now applies only to a nearly still ball (under 2 m/s), and the own-kick guard moved to `UpdateLooseRun`. The first-time pass and turning touch are unchanged.
 Goal: when the auto-run gets you to the ball, the stick decides what happens: a first-time pass that way, or a turning first touch (e.g. ball on the touchline: sprint to it and turn back infield, keeping it in).
 - **First-time pass:** already worked: `UpdateKickAim` / `QueueKick` aim with the raw `StickYaw`, and a queued kick lasts 4 s while `bAutoReceive` is on (loose chase included). Verified: ShortPass queued at the start of an 8 m chase, stick 90° off the run → fired on arrival at aim 180° (the stick), ball 12 m/s that way.
 - **Turning touch:** new `BPC_BallControl.AimTouchToStick`, called first in `TryReceive`. While `bAutoReceive` is on, the stick is held and the player is human-controlled, it sets `MoveDir` to the stick direction, so `FirstTouch`/`Trap` push the ball where the stick points instead of along the run (which was straight at the ball, i.e. over the line). Also applies to human pass receiving (a stick-directed first touch); AI receivers unchanged.
@@ -1436,6 +1438,7 @@ Locked lofted passes no longer always arrive at the feet. Each one rolls a heigh
   - `BPC_Kicking.GroundRollDecel` is what passes use to work out launch speed.
   - `BPC_BallControl.BallRollDecel` is what dribble touches use to work out push speed.
 - **The real deceleration is only about half of `RollingResistance`,** because the force also has to slow the ball's spin (inertia scale 1.67). Measure it with the roll rig before changing the other two.
+- **(2026-12-27: now 250 / 150 / 183 with inertia scale 1.0; see "Ball physics overhaul, step 2".)**
 - **Changed:** `RollingResistance` 250 → 450, giving a measured ≈ 2.3 m/s² at low speed (it was ≈ 1.4). `GroundRollDecel` 125 → 205 and `BallRollDecel` 160 → 260 keep their old ratios to the measured value, so tested feel carries over.
 - **Roll distances (`KickBall`, no player):**
 
@@ -1816,3 +1819,113 @@ Recommended order (assessment 2026-12-04):
 - `shortcut:` opponents are only moved out of the box at the restart; the AI may walk back in before the kick (they still can't touch the ball). Every goal-line exit is a goal kick — no corners yet (needs `LastTeam` → corner when the defending team touched it last).
 - **Verified in PIE** (match, `bSkipMenu` on during the test, then off): ball teleported over the −X line wide → ball at (−4800, 0), blue keeper C_19 has it, lock = C_19, control switched to C_19, no red players in the box; a red striker teleported next to the ball didn't get it (AI walked him away, so a tackle attempt itself was not exercised). +X line → red keeper C_20 kicked a 14.7 m/s pass ~0.3 s after the restart, lock cleared, teammate C_14 controlled it. 20 s of play after: 0 Blueprint runtime errors. **Not verified:** a real controller taking the blue goal kick, an AI tackle attempt during the lock.
   - Clutter: `SupportTarget` has 3 duplicate `UpdateTeamPhase → ComputeTacticalTarget` chains.
+
+### Match frame rate (2026-12-27, user: "make the XI v XI smoother and more efficient")
+- **Cause:** the CPU, not the graphics card. With rendering switched off the match was still slow. Each of the 22 players looped over all the others several times a frame, and all the AI players "thought" on the same frame, 4 times a second, which gave a 16 ms hitch each time.
+- **Who has the ball is now stored on the ball:** `BP_Football.Holder`, set through `NoteHolder` by `BPC_BallControl.SetPossession` (the only place that sets `bHasBall`; **keep it that way**, or `Holder` goes stale). `HeldByOther(Who)` reads it, and `BP_FootballPlayer.IsBallHeldByOther` just calls that.
+- **Work skipped when it can't matter:**
+  - `UpdatePressure` runs only with the ball, within 8 m of it, or for the controlled player.
+  - The `UpdateShoulder` loop runs only within 8 m of the ball.
+  - `UpdateAttraction` runs only for the controlled player. The others just get `bBallSteerActive` = false.
+  - `UpdatePowerBar` runs only while charging or while the bar is held on screen.
+  - `CameraBoom` and `FollowCamera` ticks are switched off in `BP_FootballPlayer` BeginPlay.
+- **AI thinking is spread out:** `BPC_PlayerAI` BeginPlay gives `DecisionTimer` a random 0–0.25 s start, and `SupportTarget` now *adds* `DecisionInterval` to the timer instead of resetting to it. Resetting made all the players fall back into step.
+- **Measured (in-editor PIE, uncapped, warmed up):**
+
+  | | Match before | Match after | Practice |
+  |---|---|---|---|
+  | Average | about 50 fps (20 ms) | 63–65 fps (15.5 ms) | 77–83 fps (12.5 ms) |
+  | Player/AI tick time | 19.6 ms (first seconds of the match) | 5.4 ms | 0.7 ms |
+  | Worst frame | 75 ms | about 22 ms | about 15 ms |
+
+- **Verified:** `Holder` compared with every player's `bHasBall` each frame in two AI matches (2,400 frames each): 0 mismatches. Dribble regression still lost=2. Goals scored at both ends. 0 runtime errors. **Not verified:** a packaged build, or a real controller.
+- **What's left in a match:** animation 3.2 ms, HUD 3.1 ms (also in Practice), ticks 5.4 ms, GPU about 11 ms. Turning Lumen off took the GPU from about 11 to 8.7 ms, but it changes the look, so it was left on.
+- **Rig:** `Dev/BP_PerfProbe` (`shortcut:` dev only, not in the level). Fill `Cmds` with console commands; each is measured for 3 s and logged as `PERFPROBE`. `bCheckHolder` runs the `Holder` check **and turns `bAutoPlay` on for every player**. Set `bThrottleCPUWhenNotForeground` false while measuring, then back to true.
+
+### Ball physics overhaul, step 1: spin weight and skidding (2026-12-27, user brief)
+- The full 12-phase brief arrived later the same day; see step 2 below for progress against it.
+- **Checked and already right (left alone):** 0.43 kg, 11 cm radius, sphere collision with CCD, real gravity, quadratic air drag. A 2 m drop bounces back to 80 cm (FIFA's natural-grass range is roughly 60–100 cm), then 33, 13, 5 cm.
+- **Fault 1, the ball resisted spinning about 67% too much.** Measured spin inertia was about 1.1·m·r²; a hollow ball is 0.67. `BallCollision` inertia scale 1.67 → **1.0** (now measures about 0.75). Too much inertia made every bounce steal extra forward speed.
+- **Fault 2, a skidding ball was braked twice.** `ApplyRollingResistance` applied full rolling friction while the ball was still sliding. It now fades out with slip (none at 1 m/s of slip or more).
+- **`RollingResistance` 450 → 355** only to cancel the effect of the lighter spin, so tuned rolling stays the same. `GroundRollDecel` and `BallRollDecel` are unchanged.
+- **Measured before → after (`Dev/BP_BallLabDriver`):**
+
+  | Test | Before | After |
+  |---|---|---|
+  | Roll at 3 m/s / 10 m/s | 2.0 m / 18.1 m | 2.0 m / 18.5 m |
+  | 20 m/s long ball (35°), forward speed kept on first bounce | 39% | 51% |
+  | Same ball, total distance | 43.4 m | 48.0 m |
+  | 25 m/s low drive (8°), total distance | 38.8 m | 45.8 m |
+  | 10 m/s chip (10°), total distance | 9.1 m | 12.2 m |
+
+- **Placed balls keep their own copies of these values.** The editor tools can't change the inertia of a placed ball, so the one in `L_FootballPitch_1` was replaced with a fresh copy in the same place. **`L_FootballPitch` (the older map) still has an old ball** (450 / 1.67).
+- **Checked:** dribble regression lost=2, AI matches with old and new settings back to back behaved the same, 0 runtime errors. **Not verified:** pad feel, pass-completion rate, receiving long balls (they now run on further after the bounce), post and player rebounds.
+- **Found, not changed (these are feel decisions):**
+  - ~~Slow rolling brakes too hard~~ (eased in step 2).
+  - Curl has no upper limit tied to ball speed, unlike a real ball. It was made strong on request on 2026-12-23.
+- **Rig:** `Dev/BP_BallLabDriver` (`shortcut:` dev only, not in the level). Needs `bSkipMenu` on and `bPractice` off. Logs `LAB <test> t x y z v vz w g` every frame for a drop, two rolls, a chip, a low drive and a long ball (about 40 s).
+
+### Ball physics overhaul, step 2: rolling, settling, parries, tackles, debug view (2026-12-27)
+- **Architecture kept:** the ball is a free physics body. Kicks and touches are single strikes (velocity + spin). The old per-frame pulls (`ApplyLeash`, `ApplyAssist`) exist but nothing calls them.
+- **Rolling braking eased.** Four values belong together: `RollingResistance` **250** (was 355), `GroundRollDecel` **150** (was 205), `BallRollDecel` **183** (was 260), inertia scale 1.0. The last two are set on the component defaults, the `BP_FootballPlayer` templates and all 21 placed players. 150 was calculated so passes arrive at the same pace as before (within about 0.4 m/s at 30 m, closer at shorter range).
+- **Ball no longer freezes in mid-air.** `CheckForStop` caught the ball at the top of a tiny bounce and left it hovering 6 mm up. It must now be slow for 0.05 s (`SlowTime`, updated in `UpdateGrounded`).
+- **Keeper parries depend on the contact** (`BPC_Goalkeeper.AimParry` → `ParryVel`): the shot is reflected about the line from keeper to ball, with `ParryKeep` 0.35 as bounce. It always leaves away from goal. Before, a fixed formula ignored where the ball hit.
+- **Tackles keep some of the ball's momentum:** `BPC_BallControl.SoftenBall` keeps 40% of the ball's velocity, then the loose poke or slide knock is added. Before, it was wiped out. Clean wins are unchanged.
+- **Debug view:** press **Backspace / pad View** until the full AI labels show (`DebugLevel` 2). `BP_MatchHUD.DrawBallDebug` shows state, speed, up/down speed, acceleration, height, spin, sidespin, holder, last kicker and friction. A yellow arrow is the velocity and blue dots are the predicted flight. The ball's old `bShowDebug` no longer does anything. Not shown yet: distance to player, collision events, bounce value.
+- **Measured (`Dev/BP_BallLabDriver`; its `MaxFPS` setting caps the frame rate):**
+
+  | Test | Step 1 | Step 2 | Step 2 at 30 fps |
+  |---|---|---|---|
+  | Roll at 3 m/s | 2.0 m | 2.9 m | 2.9 m |
+  | Roll at 10 m/s | 18.5 m | 24.2 m | 24.2 m |
+  | 10 m/s chip | 12.2 m | 14.5 m | 14.4 m |
+  | 25 m/s low drive | 45.8 m | 52.1 m | 51.8 m |
+  | 20 m/s long ball | 48.0 m | 49.8 m | 49.8 m |
+
+- **Contact tests (`Dev/BP_BallContactDriver`, new):** crossbar underside 19.8 m/s in → 8.4 m/s back and 10.7 m/s down. Post hits rebound sideways. Five 25 m/s shots parried at 4.5–8.7 m/s in five directions. The keeper stands in front of the "inside post" and "outside post" shots, so those two are not really tested.
+- **Checked:** dribble regression lost=2, one AI match with no stuck balls, 0 runtime errors. **Not verified:** pad feel, the tackle and slide changes in isolation, real pass arrival speeds, save rate over many shots.
+- **Progress against the brief:** phases 1 and 7 done apart from feel; 2, 3, 5, 6, 10 and 11 partly (much already existed); 4 (wet grass, artificial turf) not started; 9 (online) not started: nothing in the game is replicated yet, that is roadmap phase 6.
+- **Next:** passing and shooting types against the brief, curl strength (the brief wants subtle, but it was made strong on request on 2026-12-23: ask), crosses, surfaces, a proper post test, player-body rebounds (a player is one 35 cm wide cylinder, so shins and torso behave the same).
+
+### Passing and receiving overhaul, step 1: receivers run to the ball (2026-12-27, user brief)
+- **What was wrong:** the receiver aimed for a spot 1 m towards the ball at walking pace. Through balls pulled the runner back level with himself, and ordinary passes went behind moving players. The heading system took over receivers of every ball in the air. `PassLaneRisk` ignored real opponents and nothing called it. Receivers turned their back on the ball in the last 0.2 s, so hard passes ran through them.
+- **Receiver (`BPC_BallControl`):** `StartAutoReceive` notes where he is and how he is moving at the kick. Each frame `PlanReceive` finds the earliest point on the ball's path he can reach (`PlanPt`, `PlanT`), and `UpdatePassRun` runs him there to arrive just before the ball. `ReceiveAdj` is how far he may leave his own run. When the ball is coming at him and the meeting point is within 1 m, he faces the ball (`FaceBall`). Only the chosen receiver does this. Loose balls keep the old chase.
+- **Passer's instructions (`BPC_Kicking.BriefReceiver`, called at the end of `HandOffPass`):** on a through ball he heads for the space, at a sprint only if already running that way. If marked, he comes further to meet it. If on the move, he takes the ball in his stride and doesn't wait for a header (`TakeDown`).
+- **Heading (`BPC_Aerial`):** skipped for a `TakeDown` receiver unless an opponent is within 1 m and the ball is under 0.7 s away. `Evaluate` judges distance from where he will be in 0.3 s (`EvalPos`).
+- **Choosing the target (`AssistPass`):** `PassLaneRisk` now counts real opponents, in the lane and near the target, and is added to each candidate's score. Zero for lofted, long and cross passes. The angle penalty at the edge of the cone is 6 (was 2). Ordinary passes lead a moving receiver.
+- **Through balls (`ThroughAnchor`):** tries 5 angles (0, ±15, ±30°) and takes the safest.
+- **Values** (defaults, template and 21 placed players): `ThroughLeadDist` 250 (was 450), `PassArriveNear` 9 (was 8), `PassArriveFar` 6 (was 4), `ThroughArriveSpeed` 7 (was 6). `K_Curl` 25 for lofted and long passes, 30 for crosses: the ball bows 0.3–0.7 m sideways over 26–41 m. Finesse shot stays at 500.
+- **Debug view:** Backspace / pad View to `DebugLevel` 2. `BP_MatchHUD.DrawPassDebug` shows the target, distance, arrival time, whether he can reach it, and the choice score with the runner-up. White line = ball to meeting point, green line = receiver to meeting point. Not shown: offside, acceleration.
+- **Test: 5 attackers v 3 defenders, 50 passes, 10 types** (`Dev/BP_PassReceiveDriver`, `shortcut:` dev only, not in the level, needs `bSkipMenu` true; speeds up time and sets `r.ScreenPercentage` 20 until the editor restarts). "Kept" = still in control 0.5 s later, or played it on.
+
+  | | Before (44 passes) | After, run 1 (50) | After, run 2 (50) |
+  |---|---|---|---|
+  | Moves towards the meeting point | 37 | 49 | 48 |
+  | Reaches the intended player | 31 | 42 | 44 |
+  | Kept | 30 | 42 | 43 |
+  | Fails to react | 1 | 0 | 0 |
+
+  - "Before" lacks the 5 striker through balls and one lofted pass (rig fault, since fixed), and the lofted cases were later split into unmarked and contested, so the two columns are not a like-for-like percentage.
+  - After, both runs: passes to feet or a moving player 30/30 kept, through ball to the striker 5/5, diagonal 3 and 4 of 5, winger 1 and 2 of 5, lofted unmarked 3 and 2 of 3, lofted contested 0 of 2 kept.
+- **Still failing:** through balls to a winger with a defender in the lane (cut out after about 1.1 s; the passer is made to try it), and headers contested with a defender.
+- **Checked:** target choice 6 of 6 and he keeps the ball, dribble regression lost=2, an AI match with 0 errors and no dead balls, 20.3 ms a frame against 19.6 before. **Not verified:** pad feel, crosses and goal kicks in isolation, one-touch combinations, low against high attributes.
+- **Rig lesson:** `BP_PassAimTestDriver` sometimes picks a goalkeeper as the near team-mate, and he walks back towards his goal. If `atapnear` fails, check `bIsKeeper` first.
+- **Next in this brief:** first-touch types, one-touch combinations, off-ball runs and offside timing, vision and weak foot. Online play is roadmap phase 6: nothing is replicated yet.
+
+### Loose balls: automatic interception (2026-12-27, user brief)
+**Rule:** a loose ball he can reach beats the stick, even with the stick held the other way, until he has it or the chance has gone.
+- **What was wrong:** (1) with the stick held away he braked near any ball, so rolling ones got past; (2) he ran at a rough guess, often behind the ball; (3) after his own heavy touch he ignored the ball.
+- **Where:** `BP_FootballPlayerController.ChaseLooseBall` only checks that play is live, then calls `BPC_BallControl.UpdateLooseRun` every tick. It steers through the existing auto-receive run (`AutoReceiveYaw`, `AutoReceiveSpeed`), so there is no second movement system and no force on the ball. Possession still comes only from a real touch.
+- **How he decides:** `PlanReceive` with `PlanLoose` on finds the earliest point on the ball's path he can get to, allowing for reaction (`AttrPositioning`), turning (agility), acceleration and sprint speed. It covers bounces, and a ball up to 60 cm high counts.
+- **Pull strength `LooseW` (0–1):** 1 within `LooseStrong` (900 cm), fading to 0 at `LooseOuter` (2000 cm). Both grow up to 1.6x for an incoming ball and shrink to 0.6x for one going away. 1 = stick fully overridden. With no stick held, any reachable ball inside the outer radius gets 1.
+- **`LooseAssist`:** 2 = full (default), 1 = shorter radii and he leaves a still ball if you steer away, 0 = off. Change it on the `BallControl` component of `BP_FootballPlayer`; the controlled player uses that.
+- **He does not chase:** while in possession, sliding or about to kick; a ball another player holds; one he can't reach; his own kick for 2.5 s while it is going away.
+- **Speed:** `RunToPlan` is shared with pass receiving. He slows for the last 2 m, and steadies himself for a ball coming straight at him.
+- **States (`LooseState`):** NORMAL, RECEIVING A PASS, BALL SEEN, BALL OUT OF REACH, PULLED TOWARDS BALL, GOING FOR THE BALL, MEETING THE BALL, MY OWN KICK, LEFT ALONE BY CHOICE.
+- **Debug:** `DebugLevel` 2, `BP_MatchHUD.DrawLooseDebug`: state, pull, distance, time, radii, stick and running direction, override. Red arrow = stick, green = running, blue circle = strong radius, blue ball = meeting point.
+- **Test (`Dev/BP_LooseBallDriver`, `shortcut:` dev only, not in the level, needs `bSkipMenu` true):** 25 cases, stick held away in most. Old code 21 of 24 (scored before `own_pass` was added), new code 23 of 25 at level 2. Across the path 2.8 s to 1.3 s, bouncing 2.7 to 1.4, rolling past 2.1 to 1.2, still ball beside a sprinter 2.7 to 1.0; own heavy touch never won before, now 2.4. Slower: turning at a sprint 2.5 before, 3.2 in most final runs. Level 1 19 of 25, level 0 4 of 25, as intended.
+- **Still missed:** `behind_sprint` (15 m/s ball overtaking a sprinter) and `fast_loose` (20 m/s): he turns and may get a touch, but can't hold it.
+- **Regressions:** 50-pass test 48 kept (43 and 44 before), target choice 6 of 6, dribble lost=2, AI match 0 errors and 20.4 ms a frame (20.3 before).
+- **Not done:** no check for whether another player is better placed; no side-step or backpedal (movement and facing share one direction); no stamina or reactions attribute; AI players keep their own chase; nothing is replicated (phase 6).
+- **Not verified:** pad feel, the drawn circles and arrows on screen, two humans, the touchline case from 2026-12-22 on the actual line.
+- **Rig note:** `ThrowTarget` "Accessed None" errors come from the rig removing all team-mates before a throw-in.
