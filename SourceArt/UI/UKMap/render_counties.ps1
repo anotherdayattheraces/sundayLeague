@@ -130,12 +130,28 @@ $edges = [Edges]::Make($idBmp, [System.Drawing.Color]::FromArgb(170, 225, 235, 2
 $g.DrawImage($edges, 0, 0, $W, $H); $edges.Dispose()
 Save $bmp 'T_UKMap_Base.png'; $g.Dispose(); $bmp.Dispose()
 
-# --- region overlays (gold) ---
-$gold = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(190, 255, 205, 60))
+# --- region overlays: each country's flag as one big picture, cut to the outline of its counties in that region ---
+# flags/<country>.png: public domain, from Wikimedia Commons. Northern Ireland = the Ulster Banner (the football team's flag).
 $regionTex = [ordered]@{ N='T_UKMap_North.png'; M='T_UKMap_Midlands.png'; S='T_UKMap_South.png' }
+$rim = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 12, 20, 50)), 6.0; $rim.LineJoin = 'Round'
 foreach ($hf in $regionTex.Keys) {
   $bmp, $g = New-Canvas $W $H $true
-  foreach ($c in ($list | Where-Object { $_.Half -eq $hf })) { $g.FillPath($gold, $c.Path) }
+  foreach ($grp in ($list | Where-Object { $_.Half -eq $hf } | Group-Object Country)) {
+    $area = New-Object System.Drawing.Drawing2D.GraphicsPath; $area.FillMode = 'Winding'
+    $fit = New-Object System.Drawing.Drawing2D.GraphicsPath
+    foreach ($c in $grp.Group) {
+      $area.AddPath($c.Path, $false)
+      if (@('Orkney', 'Orkney Islands', 'Shetland', 'Western Isles') -notcontains $c.Name) { $fit.AddPath($c.Path, $false) }  # far islands would drag the flag off the mainland
+    }
+    $r = $fit.GetBounds()
+    $img = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "flags\$($grp.Name).png"))
+    $sx = $r.Width / $img.Width; $sy = $r.Height / $img.Height
+    if ($grp.Name -eq 'Northern Ireland') { $sx = $sy = [math]::Max($sx, $sy) }  # keep the emblem in proportion; plain crosses can stretch
+    $brush = New-Object System.Drawing.TextureBrush $img, ([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
+    $brush.Transform = New-Object System.Drawing.Drawing2D.Matrix ([single]$sx), 0, 0, ([single]$sy), ([single]($r.X + ($r.Width - $img.Width * $sx) / 2)), ([single]($r.Y + ($r.Height - $img.Height * $sy) / 2))
+    $g.DrawPath($rim, $area)  # under the fill, so only the outer edge shows and touching white flags stay separate
+    $g.FillPath($brush, $area); $brush.Dispose(); $img.Dispose()
+  }
   Save $bmp $regionTex[$hf]; $g.Dispose(); $bmp.Dispose()
 }
 
